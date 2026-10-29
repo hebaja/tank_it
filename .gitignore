@@ -22,6 +22,7 @@ e2e/playwright-report
 e2e/blob-report
 
 # .NET (backend)
+.dotnet/
 bin/
 obj/
 *.user
