@@ -43,6 +43,7 @@ export class Tank extends Physics.Arcade.Sprite {
     private lastSentY = 0;
     private lastSentAngle = 0;
     private sequence = 0;
+    private controlMode: 'human' | 'ai' = 'human';
     private static readonly SEND_INTERVAL_MS = 5;
     private static readonly POS_EPSILON = 0.5;
     private static readonly ANGLE_EPSILON = 0.5;
@@ -116,6 +117,89 @@ export class Tank extends Physics.Arcade.Sprite {
         super.destroy(fromScene);
     }
 
+    moveForward() {
+        const velocity = this.scene.physics.velocityFromAngle(
+            this.angle - 90 + 180,
+            this.speed,
+        );
+        this.setVelocity(velocity.x, velocity.y);
+    }
+
+    moveBackward() {
+        const velocity = this.scene.physics.velocityFromAngle(
+            this.angle - 90,
+            this.speed,
+        );
+        this.setVelocity(velocity.x, velocity.y);
+    }
+
+    turnLeft() {
+        this.angle -= this.turnSpeed;
+    }
+
+    turnRight() {
+        this.angle += this.turnSpeed;
+    }
+
+    applyAction(action: number) {
+        switch (action) {
+            case 0:
+                this.speed = 0;
+                break;
+            case 1:
+                this.moveForward();
+                break;
+            case 2:
+                this.moveBackward();
+                break;
+            case 3:
+                this.turnLeft();
+                break;
+            case 4:
+                this.turnRight();
+                break;
+            case 5:
+                this.fire();
+                break;
+        }
+    }
+
+    humanControl(isMoving: boolean) {
+        const turnBoost = isMoving ? 1 : 0;
+        if (this.controls.A.isDown || this.controls.LEFT.isDown) {
+            this.angle -= this.turnSpeed + turnBoost;
+        }
+        if (this.controls.D.isDown || this.controls.RIGHT.isDown) {
+            this.angle += this.turnSpeed + turnBoost;
+        }
+        if (this.controls.S.isDown || this.controls.DOWN.isDown) {
+            this.applyAction(2);
+        }
+        if (this.controls.W.isDown || this.controls.UP.isDown) {
+            this.applyAction(1);
+        }
+    }
+
+    aiControl() {
+        this.applyAction(3);
+    }
+
+    getObservation(
+        enemyTank: Tank,
+    ): [number, number, number, number, number, number] {
+        const dx =
+            (enemyTank.x - this.x) / this.scene.physics.world.bounds.width;
+        const dy =
+            (enemyTank.y - this.y) / this.scene.physics.world.bounds.height;
+        const angle = this.angle / 180;
+        const canFire = this.ammoGauge.getCanFire() ? 1 : 0;
+        const isSlow = this.isSlow ? 1 : 0;
+        const targetAngle =
+            (Math.atan2(enemyTank.y - this.y, enemyTank.x - this.x) * 180) /
+            Math.PI;
+        return [angle, dx, dy, canFire, isSlow, targetAngle];
+    }
+
     update() {
         const isMoving =
             this.body?.velocity.x !== 0 || this.body?.velocity.y !== 0;
@@ -128,37 +212,25 @@ export class Tank extends Physics.Arcade.Sprite {
             this.turnSpeed = GAME_CONFIG.tank.turnSpeed;
             this.speed = GAME_CONFIG.tank.speed;
         }
-
         if (this.isLocal && this.body) {
-            if (this.controls.A.isDown || this.controls.LEFT.isDown) {
-                this.angle -= isMoving ? this.turnSpeed + 1 : this.turnSpeed;
+            if (this.controlMode === 'human') {
+                this.humanControl(isMoving);
             }
-            if (this.controls.D.isDown || this.controls.RIGHT.isDown) {
-                this.angle += isMoving ? this.turnSpeed + 1 : this.turnSpeed;
-            }
-            if (this.controls.S.isDown || this.controls.DOWN.isDown) {
-                const velocity = this.scene.physics.velocityFromAngle(
-                    this.angle - 90,
-                    this.speed,
-                );
-                this.setVelocity(velocity.x, velocity.y);
-            }
-            if (this.controls.W.isDown || this.controls.UP.isDown) {
-                const velocity = this.scene.physics.velocityFromAngle(
-                    this.angle - 90 + 180,
-                    this.speed,
-                );
-                this.setVelocity(velocity.x, velocity.y);
+            if (this.controlMode === 'ai') {
+                this.aiControl();
             }
             this.maybeSendTankMove();
 
-            if (Input.Keyboard.JustDown(this.controls.SPACE)) {
+            // Fire after the move is sent so the projectile's sequence matches HEAD ordering.
+            if (
+                this.controlMode === 'human' &&
+                Input.Keyboard.JustDown(this.controls.SPACE)
+            ) {
                 this.fire();
             }
         } else {
             this.applyRemoteState();
         }
-
         if (this.sparkShot) {
             const tip = this.getProjectileOrigin(36);
             this.sparkShot.setPosition(tip.x, tip.y);
