@@ -322,6 +322,8 @@ export class Game extends Scene {
                 const isKiller = owner?.getIsLocal() ?? false;
 
                 if (tank.active && (isVictim || isKiller)) {
+                    if (isKiller) owner?.addReward(50);
+                    tank.addReward(-50);
                     this.events.emit(GameEvent.TankDestroy, {
                         roomId: sessionConfig.roomId,
                         championshipId: this.championshipId,
@@ -572,6 +574,12 @@ export class Game extends Scene {
                 angle,
             });
         });
+        if (this.tankRoster.get(Color.blue) && this.tankRoster.get(Color.red)) {
+            const blueTank = this.tankRoster.get(Color.blue)!;
+            const redTank = this.tankRoster.get(Color.red)!;
+            blueTank.setEnemyTank(redTank);
+            redTank.setEnemyTank(blueTank);
+        }
     }
 
     private handleTankMoved = (payload: TankMovedPayload) =>
