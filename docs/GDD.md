@@ -228,5 +228,17 @@ tanks\_project/
 
 7. ~~Confirm the sudden-death decider-match fallback (§6) — flagged as an addition, not an explicit team decision.~~ **Decided:** no decider, no kills/matches-won/head-to-head cascade. Exact FT ties eliminate non-leaders; tied leaders replay additional matches until a sole leader emerges. See §6.
 
-8. Wire Terms & Conditions acceptance into the signup flow (checkbox gating submission in `frontend/app/`, plus a DB flag/version on `users` if the team wants enforcement, not just display) once the frontend shell is scaffolded and `AuthController.cs` is implemented. Have `docs/terms-and-conditions.md` reviewed by someone with actual legal authority before any public/production launch — it's a generic draft, not legal advice.
+8. ~~Wire Terms & Conditions acceptance into the signup flow.~~ **Done (2026-11-30).** The
+   register form requires the acceptance checkbox before it calls `POST /api/auth/register`;
+   the checkbox label and the landing page open an in-app dialog that renders
+   `docs/terms-and-conditions.md` (the markdown is bundled at build time, so there is one source
+   of truth and no link to the raw file). **Decision: display-only, no `users` flag/version.**
+   The T&C is still an unreviewed generic draft, and OAuth signups (Google/GitHub/42) never pass
+   through the registration form — a server-side `terms_accepted_at`/`terms_version` gate would
+   therefore either be bypassable or need a second consent step for OAuth. Revisit server-side
+   enforcement once the document has been legally reviewed and a single consent flow covers both
+   password and OAuth signups; at that point add the columns to `users` and require the current
+   version on register/exchange. Have `docs/terms-and-conditions.md` reviewed by someone with
+   actual legal authority before any public/production launch — it's a generic draft, not legal
+   advice.
 

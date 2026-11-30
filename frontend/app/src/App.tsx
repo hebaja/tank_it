@@ -11,6 +11,7 @@ import { OAuthCallbackScreen } from './screens/OAuthCallbackScreen';
 import { RegisterScreen } from './screens/RegisterScreen';
 import { LandingScreen } from './screens/LandingScreen';
 import { AppShell } from './shell/AppShell';
+import { TermsProvider } from './terms/TermsContext';
 import theme from './theme';
 
 type AuthView = 'login' | 'register';
@@ -179,9 +180,6 @@ function Routes() {
                 // Local play is not implemented yet.
             }}
             onOnlinePlay={handleOnlinePlay}
-            onTerms={() => {
-                // Terms & Conditions page is not implemented yet.
-            }}
         />
     );
 }
@@ -190,9 +188,11 @@ export default function App() {
     return (
         <ThemeProvider theme={theme}>
             <CssBaseline />
-            <AuthProvider>
-                <Routes />
-            </AuthProvider>
+            <TermsProvider>
+                <AuthProvider>
+                    <Routes />
+                </AuthProvider>
+            </TermsProvider>
         </ThemeProvider>
     );
 }

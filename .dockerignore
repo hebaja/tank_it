@@ -24,6 +24,8 @@ yarn-debug.log*
 yarn-error.log*
 
 docs
+# The landing build bundles the T&C markdown at build time.
+!docs/terms-and-conditions.md
 README.md
 LICENSE
 THIRD_PARTY_ASSETS.md

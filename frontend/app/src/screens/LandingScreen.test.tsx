@@ -1,3 +1,4 @@
+import { within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { renderApp, type RenderedApp } from '../test/appHarness';
 import { seedSession } from '../test/helpers';
@@ -55,20 +56,36 @@ describe('LandingScreen', () => {
         ).toBeInTheDocument();
     });
 
-    it('does nothing for Local Play and Terms & Conditions', async () => {
+    it('opens the rendered Terms & Conditions from the landing page', async () => {
         const app = await renderApp();
         await openLanding(app);
 
         await app.user.click(
             app.screen.getByRole('button', { name: 'Local Play' }),
         );
+        expect(
+            app.screen.getByRole('heading', { name: 'Tank It!' }),
+        ).toBeInTheDocument();
+
         await app.user.click(
             app.screen.getByRole('button', { name: 'Terms & Conditions' }),
         );
 
+        const dialog = await app.screen.findByRole('dialog', {
+            name: 'Terms & Conditions',
+        });
         expect(
-            app.screen.getByRole('heading', { name: 'Tank It!' }),
+            within(dialog).getByRole('heading', {
+                name: 'Tank It! — Terms & Conditions',
+            }),
         ).toBeInTheDocument();
+
+        await app.user.click(
+            within(dialog).getByRole('button', { name: 'Close' }),
+        );
+        await app.waitFor(() => {
+            expect(app.screen.queryByRole('dialog')).toBeNull();
+        });
     });
 
     it('shows the signed-in user and opens the lobby', async () => {

@@ -1,11 +1,18 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+
+// The Terms dialog imports docs/terms-and-conditions.md?raw, which lives above
+// this package. Allow the dev server (and Vitest) to read the repo root so the
+// rendered document stays the single source of truth.
+const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 
 export default defineConfig({
     plugins: [react()],
     server: {
         port: 3000,
         host: true,
+        fs: { allow: [repoRoot] },
     },
     test: {
         environment: 'jsdom',
