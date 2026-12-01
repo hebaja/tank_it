@@ -229,6 +229,10 @@ export function RegisterScreen({ onSwitchToLogin }: RegisterScreenProps) {
                                     setAcceptedTerms(e.target.checked)
                                 }
                                 color="primary"
+                                // MUI pads the checkbox by 9px; lift it so
+                                // the box centres on the first line of text
+                                // instead of sitting below it.
+                                sx={{ mt: '-11px' }}
                             />
                         }
                         sx={{ alignItems: 'flex-start' }}
