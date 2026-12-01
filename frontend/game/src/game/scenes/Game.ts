@@ -30,6 +30,7 @@ import type {
 } from '../../net/contracts';
 import { MusicTrack, SoundManager } from '../managers/SoundManager';
 import { redirectToLobby } from '../../net/lobbyRedirect';
+import { SoundPanel } from '../objects/SoundPanel';
 
 export class Game extends Scene {
     barrelGroup: Phaser.Physics.Arcade.Group;
@@ -79,6 +80,7 @@ export class Game extends Scene {
         SpeedSystem.preload(this);
         AmmoGauge.preload(this);
         SoundManager.preload(this);
+        SoundPanel.preload(this);
     }
 
     create() {
@@ -133,6 +135,8 @@ export class Game extends Scene {
             this,
         );
         this.networkManager = new NetworkManager(this);
+
+        new SoundPanel(this);
     }
 
     private createMap() {
