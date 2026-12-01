@@ -7,6 +7,9 @@ RUN corepack enable
 COPY frontend/app/package.json frontend/app/yarn.lock ./
 RUN yarn install --frozen-lockfile
 COPY frontend/app/ ./
+# The app bundles docs/terms-and-conditions.md at build time; the relative
+# import resolves to /src/docs from /src/frontend/app.
+COPY docs/terms-and-conditions.md /src/docs/terms-and-conditions.md
 # Same origin as the API in production; overridable for split deployments.
 ARG VITE_HUB_URL=/hubs/game
 ARG VITE_GAME_URL=/play/

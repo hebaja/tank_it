@@ -30,8 +30,11 @@ Screens: `src/screens/LoginScreen.tsx`, `src/screens/RegisterScreen.tsx`; shared
   in `localStorage` (`src/auth/tokenStore.ts`) and the UI flips straight into the app shell
   (authenticated route = the lobby). Boot refreshes an expired access token via
   `/api/auth/refresh` once, then falls back to the login screen if the refresh fails.
-- **Terms & Conditions** — the register form links to `docs/terms-and-conditions.md` and the
-  submit button is gated on the acceptance checkbox (repo requirement for the signup flow).
+- **Terms & Conditions** — the register form requires the acceptance checkbox before it calls
+  `POST /api/auth/register`, and both the form and the landing page open an in-app dialog that
+  renders `docs/terms-and-conditions.md` (imported at build time, so it is not a link to the raw
+  file). Acceptance is display-only for now — no `users` column is written. See `docs/GDD.md`
+  §9 item 8 for the decision and when to revisit server-side enforcement.
 - **OAuth (wired)** — Google / GitHub / 42 buttons navigate to
   `GET /api/auth/{google|github|42}` (see `src/auth/api.ts`). The backend owns the provider
   callback and never puts a JWT in a URL. It redirects to `/auth/callback?code=…`; that page

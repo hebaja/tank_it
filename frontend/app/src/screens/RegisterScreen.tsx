@@ -16,6 +16,7 @@ import { useState, type FormEvent } from 'react';
 import { ApiError } from '../auth/api';
 import { useAuth } from '../auth/AuthContext';
 import { PasswordField } from '../auth/PasswordField';
+import { useTerms } from '../terms/TermsContext';
 
 interface RegisterScreenProps {
     onSwitchToLogin: () => void;
@@ -29,11 +30,9 @@ const PASSWORD_MAX = 100;
 const EMAIL_MAX = 255;
 const DISPLAY_NAME_MAX = 32;
 
-const TERMS_URL =
-    'https://github.com/hebaja/tank_it/blob/develop/docs/terms-and-conditions.md';
-
 export function RegisterScreen({ onSwitchToLogin }: RegisterScreenProps) {
     const { register, notice, dismissNotice } = useAuth();
+    const { openTerms } = useTerms();
     const [username, setUsername] = useState('');
     const [email, setEmail] = useState('');
     const [displayName, setDisplayName] = useState('');
@@ -230,6 +229,10 @@ export function RegisterScreen({ onSwitchToLogin }: RegisterScreenProps) {
                                     setAcceptedTerms(e.target.checked)
                                 }
                                 color="primary"
+                                // MUI pads the checkbox by 9px; lift it so
+                                // the box centres on the first line of text
+                                // instead of sitting below it.
+                                sx={{ mt: '-11px' }}
                             />
                         }
                         sx={{ alignItems: 'flex-start' }}
@@ -237,10 +240,20 @@ export function RegisterScreen({ onSwitchToLogin }: RegisterScreenProps) {
                             <Typography variant="body2" color="text.secondary">
                                 I have read and agree to the{' '}
                                 <Link
-                                    href={TERMS_URL}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
+                                    component="button"
+                                    type="button"
                                     underline="hover"
+                                    onClick={(event) => {
+                                        // Keep the label from toggling the
+                                        // checkbox while opening the document.
+                                        event.preventDefault();
+                                        event.stopPropagation();
+                                        openTerms();
+                                    }}
+                                    sx={{
+                                        font: 'inherit',
+                                        verticalAlign: 'baseline',
+                                    }}
                                 >
                                     Terms &amp; Conditions
                                 </Link>

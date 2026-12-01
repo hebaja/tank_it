@@ -1,3 +1,4 @@
+import { within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { renderApp, type RenderedApp } from '../test/appHarness';
 import {
@@ -83,6 +84,70 @@ describe('RegisterScreen', () => {
         ).toBeInTheDocument();
         expect(
             app.screen.getByText(
+                'You must accept the Terms & Conditions to register.',
+            ),
+        ).toBeInTheDocument();
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('renders the Terms & Conditions in-app without toggling the checkbox', async () => {
+        const app = await renderApp();
+        await openRegister(app);
+
+        expect(app.screen.getByRole('checkbox')).not.toBeChecked();
+
+        await app.user.click(
+            app.screen.getByRole('button', { name: 'Terms & Conditions' }),
+        );
+
+        const dialog = await app.screen.findByRole('dialog', {
+            name: 'Terms & Conditions',
+        });
+        expect(
+            within(dialog).getByRole('heading', {
+                name: 'Tank It! — Terms & Conditions',
+            }),
+        ).toBeInTheDocument();
+        expect(
+            within(dialog).getByRole('heading', {
+                name: '1. Acceptance of these Terms',
+            }),
+        ).toBeInTheDocument();
+        expect(
+            within(dialog).getByText(
+                /By creating an account or otherwise using Tank It!/,
+            ),
+        ).toBeInTheDocument();
+
+        // The link opens the rendered document; it is not an anchor to the
+        // raw markdown on GitHub, and opening it does not accept the terms.
+        expect(
+            app.screen.queryByRole('link', { name: 'Terms & Conditions' }),
+        ).toBeNull();
+
+        await app.user.click(
+            within(dialog).getByRole('button', { name: 'Close' }),
+        );
+        await app.waitFor(() => {
+            expect(app.screen.queryByRole('dialog')).toBeNull();
+        });
+        expect(app.screen.getByRole('checkbox')).not.toBeChecked();
+    });
+
+    it('blocks an otherwise valid form until the terms are accepted', async () => {
+        const fetchMock = stubFetch(() => {
+            throw new Error('the API must not be called');
+        });
+        const app = await renderApp();
+        await openRegister(app);
+        await fillForm(app, valid);
+
+        await app.user.click(
+            app.screen.getByRole('button', { name: 'Create account' }),
+        );
+
+        expect(
+            await app.screen.findByText(
                 'You must accept the Terms & Conditions to register.',
             ),
         ).toBeInTheDocument();

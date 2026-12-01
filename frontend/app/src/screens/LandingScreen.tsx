@@ -5,12 +5,12 @@ import Container from '@mui/material/Container';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useAuth } from '../auth/AuthContext';
+import { useTerms } from '../terms/TermsContext';
 
 interface LandingScreenProps {
     onLoginLogout: () => void;
     onLocalPlay: () => void;
     onOnlinePlay: () => void;
-    onTerms: () => void;
 }
 
 /** Main landing page: hero image on the left, action buttons on the right. */
@@ -18,9 +18,9 @@ export function LandingScreen({
     onLoginLogout,
     onLocalPlay,
     onOnlinePlay,
-    onTerms,
 }: LandingScreenProps) {
     const { session } = useAuth();
+    const { openTerms } = useTerms();
     const username = session?.username ?? '';
     const authenticated = username.length > 0;
     const initial = username.charAt(0).toUpperCase() || '?';
@@ -164,7 +164,7 @@ export function LandingScreen({
                     <Button
                         variant="text"
                         size="large"
-                        onClick={onTerms}
+                        onClick={openTerms}
                         fullWidth
                     >
                         Terms &amp; Conditions
