@@ -35,4 +35,12 @@ export const GAME_CONFIG = {
         sparkLifetime: 100,
         matchEndOverlayDelay: 1000,
     },
+
+    music: {
+        volume: 0.3,
+    },
+
+    sfx: {
+        volume: 0.4,
+    },
 };

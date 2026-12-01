@@ -40,6 +40,8 @@ export const GameEvent = {
     ChampionshipFinished: 'champ_finished',
     MusicDuck: 'music_duck',
     MusicRestore: 'music_restore',
+    ChangeMusicVolume: 'change_music_volume',
+    ChangeSfxVolume: 'change_sfx_volume',
 };
 
 export type GameEventKey = (typeof GameEvent)[keyof typeof GameEvent];
