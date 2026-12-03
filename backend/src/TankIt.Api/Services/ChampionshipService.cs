@@ -157,6 +157,7 @@ public sealed class ChampionshipService(
                 MatchId = newMatch.Id,
                 Match = newMatch,
                 UserId = cp.UserId,
+                Username = cp.Username,
                 IsAi = cp.IsAi,
                 TankColor = cp.TankColor,
                 IsDone = false

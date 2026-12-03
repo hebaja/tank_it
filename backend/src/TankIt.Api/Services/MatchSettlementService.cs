@@ -15,7 +15,7 @@ public sealed class MatchSettlementOptions
     public TimeSpan SettlementGrace { get; init; } = TimeSpan.FromMilliseconds(1500);
 }
 
-public sealed record MatchDeathRecord(string Color, long ReceivedAt, int? WallStep);
+public sealed record MatchDeathRecord(Guid ParticipantId, long ReceivedAt, int? WallStep);
 
 // Deaths are reported by the victim's own client, so "simultaneous" can only be
 // approximated by server receipt time. Deaths sharing a wall step are grouped
@@ -38,13 +38,13 @@ public sealed class MatchSettlementService(
         public long Version;
     }
 
-    public void RecordDeath(Guid matchId, string color, int? wallStep)
+    public void RecordDeath(Guid matchId, Guid participantId, int? wallStep)
     {
         var state = _pending.GetOrAdd(matchId, _ => new MatchSettlementState());
 
         lock (state.Gate)
         {
-            state.Deaths.Add(new MatchDeathRecord(color, time.GetTimestamp(), wallStep));
+            state.Deaths.Add(new MatchDeathRecord(participantId, time.GetTimestamp(), wallStep));
             state.Version++;
 
             state.Timer?.Cancel();
@@ -353,19 +353,12 @@ public sealed class MatchSettlementService(
             }
         }
 
-        string[] displayNames = [
-            "asdrubal",
-            "gertrudes",
-            "cremilda",
-            "robisberto"
-        ];
-        var index = 0;
-
         var tanksScore = match.Participants
             .Select(p => new TankScoreInfo
             {
-                Label = p.IsAi ? "AI" : p.User?.DisplayName ?? p.TankColor,
-                User = displayNames[index++],
+                Label = p.TankColor,
+                User = p.IsAi ? "AI" : p.Username ?? p.User?.Username ?? "player",
+                UserId = p.UserId,
                 Color = p.TankColor,
                 Score = isChampionship
                     ? championship.Participants
@@ -415,13 +408,13 @@ public sealed class MatchSettlementService(
             for (var k = i; k < j; k++)
             {
                 var participant = match.Participants
-                    .FirstOrDefault(p => p.TankColor == ordered[k].Color);
+                    .FirstOrDefault(p => p.Id == ordered[k].ParticipantId);
 
                 if (participant is null)
                 {
                     logger.LogWarning(
-                        "Death record for {Color} in match {MatchId} has no participant",
-                        ordered[k].Color, match.Id);
+                        "Death record for participant {ParticipantId} in match {MatchId} has no participant",
+                        ordered[k].ParticipantId, match.Id);
                     continue;
                 }
 
@@ -434,7 +427,9 @@ public sealed class MatchSettlementService(
             logger.LogInformation(
                 "Match {MatchId} death group ({Colors}) -> placement {Placement}, points {Points}, wallStep {WallStep}",
                 match.Id,
-                string.Join(", ", ordered[i..j].Select(d => d.Color)),
+                string.Join(", ", ordered[i..j].Select(d =>
+                    match.Participants.FirstOrDefault(p => p.Id == d.ParticipantId)?.TankColor
+                    ?? d.ParticipantId.ToString())),
                 placement,
                 points,
                 ordered[i].WallStep);

@@ -36,7 +36,7 @@ public sealed class RoomService(MapService map, DeathWallService deathWall, Cham
         return barrels;
     }
 
-    public void TrackJoin(string roomId, string connectionId, string color)
+    public void TrackJoin(string roomId, string connectionId, string color, Guid userId = default, string username = "")
     {
         _members.AddOrUpdate(roomId,
             _ => [connectionId],
@@ -47,7 +47,13 @@ public sealed class RoomService(MapService map, DeathWallService deathWall, Cham
                 return set;
             }
         );
-        _players[connectionId] = new PlayerInfo { ConnectionId = connectionId, Color = color };
+        _players[connectionId] = new PlayerInfo
+        {
+            ConnectionId = connectionId,
+            Color = color,
+            UserId = userId,
+            Username = username,
+        };
     }
 
     public async Task EvictRoomAsync(string roomId, HashSet<string> connections)

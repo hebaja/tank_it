@@ -56,6 +56,27 @@ public class LobbyHubTests : IClassFixture<AuthApiFactory>
     }
 
     [Fact]
+    public async Task JoinRoom_ExposesTheCallersIdentity()
+    {
+        var userId = Guid.NewGuid();
+        await using var connection = new HubConnectionBuilder()
+            .WithUrl("http://localhost/hubs/game", options =>
+            {
+                options.HttpMessageHandlerFactory = _ => _server.CreateHandler();
+                var token = TestTokens.CreateAccessToken(_tokens, userId, "brave_red_otter");
+                options.AccessTokenProvider = () => Task.FromResult<string?>(token);
+            })
+            .Build();
+        await connection.StartAsync();
+
+        var status = await JoinAsync(connection, UniqueRoom(), "blue");
+
+        var player = Assert.Single(status.Players);
+        Assert.Equal(userId, player.UserId);
+        Assert.Equal("brave_red_otter", player.Username);
+    }
+
+    [Fact]
     public async Task JoinRoom_ReturnsRoomStateWithTheCaller()
     {
         var roomId = UniqueRoom();
