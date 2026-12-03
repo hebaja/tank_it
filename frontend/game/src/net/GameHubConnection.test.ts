@@ -15,6 +15,7 @@ const fakeSignalR = vi.hoisted(() => {
     class FakeConnection {
         /** Hub URL handed to HubConnectionBuilder.withUrl(). */
         url = '';
+        options: unknown = null;
         state = 'Disconnected';
         startCalls = 0;
         stopCalls = 0;
@@ -71,9 +72,10 @@ const fakeSignalR = vi.hoisted(() => {
     let pendingConnection: FakeConnection | null = null;
 
     class FakeConnectionBuilder {
-        withUrl(url: string): this {
+        withUrl(url: string, options?: unknown): this {
             const connection = new FakeConnection();
             connection.url = url;
+            connection.options = options ?? null;
             pendingConnection = connection;
             return this;
         }
@@ -149,6 +151,15 @@ describe('GameHubConnection', () => {
 
     afterEach(() => {
         vi.restoreAllMocks();
+    });
+
+    it('passes the access token factory to SignalR', () => {
+        const tokenFactory = () => 'jwt-token';
+        new GameHubConnection('http://localhost:8080/hubs/game', tokenFactory);
+
+        expect(connection().options).toEqual({
+            accessTokenFactory: tokenFactory,
+        });
     });
 
     it('listens for the ChampionshipFinished client callback', () => {
