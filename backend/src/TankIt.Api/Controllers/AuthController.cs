@@ -46,12 +46,33 @@ public class AuthController(
 
     public sealed record ExchangeRequest([Required] string Code);
 
+    public sealed record GuestRequest([MaxLength(64)] string? Username = null);
+
     public sealed record AuthResponse(
         string AccessToken,
         DateTimeOffset AccessTokenExpiresAt,
         string RefreshToken,
         Guid UserId,
-        string Username);
+        string Username,
+        bool IsGuest);
+
+    /// <summary>
+    /// Creates an anonymous guest account so players can join online games
+    /// without registering. The requested username is only a suggestion.
+    /// </summary>
+    [HttpPost("guest")]
+    [AllowAnonymous]
+    [EnableRateLimiting("guest")]
+    public async Task<ActionResult<AuthResponse>> Guest(
+        [FromBody] GuestRequest? req, CancellationToken ct)
+    {
+        var user = await externalAuth.CreateGuestAsync(req?.Username, ct);
+        if (user is null)
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new { error = "Could not create a guest session. Please try again." });
+
+        return await IssueTokensAsync(user, ct);
+    }
 
     [HttpPost("register")]
     public async Task<ActionResult<AuthResponse>> Register(
@@ -353,6 +374,6 @@ public class AuthController(
             ExpiresAt = tokens.RefreshExpiry(),
         });
         await db.SaveChangesAsync(ct);
-        return new AuthResponse(accessToken, accessExpires, rawRefresh, user.Id, user.Username);
+        return new AuthResponse(accessToken, accessExpires, rawRefresh, user.Id, user.Username, user.IsGuest);
     }
 }
