@@ -3,6 +3,8 @@ export type GameMode = 'single' | 'championship';
 export interface PlayerInfo {
     connectionId: string;
     color: string;
+    userId?: string;
+    username?: string;
 }
 
 export interface RoomStatusPayload {
@@ -18,6 +20,8 @@ export interface RoomStatusPayload {
 export interface PlayerJoinedPayload {
     connectionId: string;
     color: string;
+    userId?: string;
+    username?: string;
 }
 
 export interface PlayerLeftPayload {

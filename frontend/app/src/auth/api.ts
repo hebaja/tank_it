@@ -105,6 +105,19 @@ export function guest(username: string): Promise<AuthResponse> {
     return post<AuthResponse>('/api/auth/guest', { username });
 }
 
+/**
+ * Single-use code handed to the game client (another origin) so it can get its
+ * own JWT pair without the lobby's tokens ever appearing in a URL.
+ */
+export async function createGameTicket(accessToken: string): Promise<string> {
+    const result = await post<{ code: string }>(
+        '/api/auth/game-ticket',
+        {},
+        accessToken,
+    );
+    return result.code;
+}
+
 const OAUTH_START_PATH: Record<OAuthProvider, string> = {
     google: 'google',
     github: 'github',

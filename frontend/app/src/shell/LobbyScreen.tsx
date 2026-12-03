@@ -16,6 +16,8 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useEffect, useRef, useState } from 'react';
+import { createGameTicket } from '../auth/api';
+import { useAuth } from '../auth/AuthContext';
 import { LobbyHubConnection } from '../net/LobbyHubConnection';
 import type {
     GameMode,
@@ -91,6 +93,9 @@ function onePerColor(
 
 /** Pre-join form + room box — the lobby flow previously in src/main.ts. */
 export function LobbyScreen() {
+    const { getAccessToken } = useAuth();
+    const getAccessTokenRef = useRef(getAccessToken);
+    getAccessTokenRef.current = getAccessToken;
     const initial = useRef(readQuery()).current;
     const [joined, setJoined] = useState(false);
     const [joining, setJoining] = useState(false);
@@ -135,7 +140,7 @@ export function LobbyScreen() {
         handleMatchStarted.current(p),
     );
 
-    const redirectToGame = () => {
+    const redirectToGame = async () => {
         const current = stateRef.current;
         if (!current.roomId || !current.color) return;
         const params = new URLSearchParams({
@@ -145,6 +150,17 @@ export function LobbyScreen() {
         });
         if (current.championshipId)
             params.set('champId', current.championshipId);
+        try {
+            // The game runs on another origin and cannot read our tokens; a
+            // single-use ticket lets it get its own session.
+            const token = await getAccessTokenRef.current();
+            params.set('ticket', await createGameTicket(token));
+        } catch (err) {
+            // Still redirect so every player moves together. Without a ticket
+            // the game falls back to a session it may already hold (e.g. after
+            // a reload) or reports the failure.
+            console.error('[Lobby] could not create game ticket', err);
+        }
         window.location.href = `${GAME_URL}?${params.toString()}`;
     };
 
@@ -177,7 +193,9 @@ export function LobbyScreen() {
                 return next;
             });
         };
-        handleMatchStarted.current = () => redirectToGame();
+        handleMatchStarted.current = () => {
+            void redirectToGame();
+        };
 
         return () => {
             const active = hubRef.current;
@@ -200,7 +218,9 @@ export function LobbyScreen() {
         setJoining(true);
 
         try {
-            const conn = new LobbyHubConnection(HUB_URL);
+            const conn = new LobbyHubConnection(HUB_URL, () =>
+                getAccessTokenRef.current(),
+            );
             await conn.start();
 
             const status: RoomStatusPayload = await conn.joinRoom(
@@ -419,8 +439,21 @@ export function LobbyScreen() {
                                                         variant="body1"
                                                         sx={{ fontWeight: 500 }}
                                                     >
-                                                        {labelForColor(p.color)}
+                                                        {p.username ||
+                                                            labelForColor(
+                                                                p.color,
+                                                            )}
                                                     </Typography>
+                                                    {p.username && (
+                                                        <Typography
+                                                            variant="body2"
+                                                            color="text.secondary"
+                                                        >
+                                                            {labelForColor(
+                                                                p.color,
+                                                            )}
+                                                        </Typography>
+                                                    )}
                                                     {p.connectionId ===
                                                         myConnectionId && (
                                                         <Chip
