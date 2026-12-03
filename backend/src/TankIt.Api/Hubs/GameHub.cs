@@ -448,16 +448,10 @@ public class GameHub : Hub<IGameClient>
                 StringComparison.Ordinal))
             throw new HubException("projectiles must belong to the same room");
 
-        var colors = new[] { request.ProjectileA.Color, request.ProjectileB.Color };
-
-        var excluded = _rooms
-            .GetRoomPlayers(request.ProjectileA.RoomId)
-            .Where(p => colors.Contains(p.Color))
-            .Select(p => p.ConnectionId)
-            .Distinct()
-            .ToArray();
-
-        await Clients.GroupExcept(request.ProjectileA.RoomId, excluded).ProjectilesCollided(request);
+        // Send to the whole room, including both projectile owners. Owners can miss
+        // the local collision due to simulation drift; the client handler is
+        // idempotent, so duplicate deliveries are harmless.
+        await Clients.Group(request.ProjectileA.RoomId).ProjectilesCollided(request);
     }
 
     public async Task FinishChampionship(string roomId)

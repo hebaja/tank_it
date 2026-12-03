@@ -335,7 +335,10 @@ export class Game extends Scene {
                     type: 'explosion',
                 });
                 this.events.emit(GameEvent.ProjectileHitProjectile);
-                if (projA.getColor() === sessionConfig.localColor)
+                if (
+                    projA.getColor() === sessionConfig.localColor ||
+                    projB.getColor() === sessionConfig.localColor
+                )
                     this.events.emit(GameEvent.ProjectilesCollide, {
                         projectileA: this.fillProjectilePayload(projA),
                         projectileB: this.fillProjectilePayload(projB),
