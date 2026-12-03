@@ -451,7 +451,7 @@ namespace TankIt.Api.Migrations
 
                     b.ToTable("oauth_login_tickets", null, t =>
                         {
-                            t.HasCheckConstraint("oauth_login_tickets_purpose_check", "purpose IN ('login', 'link')");
+                            t.HasCheckConstraint("oauth_login_tickets_purpose_check", "purpose IN ('login', 'link', 'game')");
                         });
                 });
 

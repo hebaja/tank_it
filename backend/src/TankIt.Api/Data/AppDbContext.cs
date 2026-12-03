@@ -54,7 +54,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         {
             e.ToTable("oauth_login_tickets", t => // avoid "o_auth_login_tickets" snake_case split
                 t.HasCheckConstraint("oauth_login_tickets_purpose_check",
-                    "purpose IN ('login', 'link')"));
+                    "purpose IN ('login', 'link', 'game')"));
             e.Property(t => t.Id).HasDefaultValueSql("gen_random_uuid()");
             e.Property(t => t.CodeHash).HasMaxLength(64);
             e.Property(t => t.Purpose).HasMaxLength(16).HasDefaultValue("login");

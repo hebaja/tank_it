@@ -48,6 +48,8 @@ public class AuthController(
 
     public sealed record GuestRequest([MaxLength(64)] string? Username = null);
 
+    public sealed record GameTicketResponse(string Code);
+
     public sealed record AuthResponse(
         string AccessToken,
         DateTimeOffset AccessTokenExpiresAt,
@@ -71,6 +73,39 @@ public class AuthController(
             return StatusCode(StatusCodes.Status503ServiceUnavailable,
                 new { error = "Could not create a guest session. Please try again." });
 
+        return await IssueTokensAsync(user, ct);
+    }
+
+    /// <summary>
+    /// Issues a single-use code the lobby passes to the game client, which runs
+    /// on another origin and cannot read the lobby's stored tokens.
+    /// </summary>
+    [HttpPost("game-ticket")]
+    [Authorize]
+    public async Task<ActionResult<GameTicketResponse>> CreateGameTicket(CancellationToken ct)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+            return Unauthorized();
+
+        var code = await externalTickets.CreateAsync(userId, OAuthTicketService.GamePurpose, ct);
+        Response.Headers.CacheControl = "no-store";
+        return new GameTicketResponse(code);
+    }
+
+    [HttpPost("game-ticket/exchange")]
+    public async Task<ActionResult<AuthResponse>> ExchangeGameTicket(
+        [FromBody] ExchangeRequest req, CancellationToken ct)
+    {
+        var userId = await externalTickets.ConsumeAsync(
+            req.Code, OAuthTicketService.GamePurpose, ct);
+        if (userId is null)
+            return Unauthorized(new { error = "Invalid or expired game ticket." });
+
+        var user = await db.Users.SingleOrDefaultAsync(u => u.Id == userId, ct);
+        if (user is null)
+            return Unauthorized(new { error = "Invalid or expired game ticket." });
+
+        Response.Headers.CacheControl = "no-store";
         return await IssueTokensAsync(user, ct);
     }
 

@@ -23,6 +23,8 @@ public sealed class OAuthTicketService(
 {
     public const string LoginPurpose = "login";
     public const string LinkPurpose = "link";
+    /// <summary>Hands the lobby's session to the separately hosted game client.</summary>
+    public const string GamePurpose = "game";
 
     private const int CodeBytes = 32; // 256 bits of entropy
     private static readonly SemaphoreSlim InMemoryGate = new(1, 1);
@@ -32,7 +34,7 @@ public sealed class OAuthTicketService(
     public async Task<string> CreateAsync(
         Guid userId, string purpose = LoginPurpose, CancellationToken ct = default)
     {
-        if (purpose is not (LoginPurpose or LinkPurpose))
+        if (purpose is not (LoginPurpose or LinkPurpose or GamePurpose))
             throw new ArgumentException("Unsupported ticket purpose.", nameof(purpose));
 
         await CleanupExpiredAsync(ct);
