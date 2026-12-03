@@ -5,6 +5,8 @@ using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using TankIt.Api.Hubs.Dtos;
+using TankIt.Api.Services;
+using TankIt.Api.Tests.Fakes;
 using Xunit;
 
 namespace TankIt.Api.Tests.Integration;
@@ -19,6 +21,7 @@ public class LobbyHubTests : IClassFixture<AuthApiFactory>
     private static readonly TimeSpan EventTimeout = TimeSpan.FromSeconds(10);
 
     private readonly TestServer _server;
+    private readonly TokenService _tokens = TestTokens.CreateService(AuthApiFactory.SigningKey);
 
     public LobbyHubTests(AuthApiFactory factory)
         => _server = (TestServer)factory.Services.GetRequiredService<IServer>();
@@ -27,6 +30,9 @@ public class LobbyHubTests : IClassFixture<AuthApiFactory>
         .WithUrl("http://localhost/hubs/game", options =>
         {
             options.HttpMessageHandlerFactory = _ => _server.CreateHandler();
+            // Each connection is a distinct (guest) player.
+            var token = TestTokens.CreateAccessToken(_tokens);
+            options.AccessTokenProvider = () => Task.FromResult<string?>(token);
         })
         .Build();
 
@@ -36,6 +42,18 @@ public class LobbyHubTests : IClassFixture<AuthApiFactory>
         HubConnection connection, string roomId, string color)
         => await connection.InvokeAsync<RoomJoinedDto>(
             "JoinRoom", roomId, color, "single");
+
+    [Fact]
+    public async Task Connect_WithoutToken_IsRejected()
+    {
+        await using var connection = new HubConnectionBuilder()
+            .WithUrl("http://localhost/hubs/game", options =>
+                options.HttpMessageHandlerFactory = _ => _server.CreateHandler())
+            .Build();
+
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() => connection.StartAsync());
+        Assert.Equal(HttpStatusCode.Unauthorized, error.StatusCode);
+    }
 
     [Fact]
     public async Task JoinRoom_ReturnsRoomStateWithTheCaller()
