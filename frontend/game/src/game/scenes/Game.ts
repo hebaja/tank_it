@@ -342,6 +342,10 @@ export class Game extends Scene {
                     this.events.emit(GameEvent.ProjectilesCollide, {
                         projectileA: this.fillProjectilePayload(projA),
                         projectileB: this.fillProjectilePayload(projB),
+                        position: {
+                            x: (projA.x + projB.x) / 2,
+                            y: (projA.y + projB.y) / 2,
+                        },
                         timestamp: Date.now(),
                     });
                 projA.destroy();
@@ -725,10 +729,32 @@ export class Game extends Scene {
             payload.projectileB.projectileId,
         ];
 
-        this.projectileGroup
+        const projectiles = this.projectileGroup
             .getChildren()
-            .filter((c) => ids.includes((c as Projectile).getId()))
-            .forEach((proj) => (proj as Projectile).destroy());
+            .filter((c) =>
+                ids.includes((c as Projectile).getId()),
+            ) as Projectile[];
+
+        // Already handled locally: the explosion and SFX were emitted by the
+        // local collider, so do not replay them for our own broadcast.
+        if (projectiles.length === 0) return;
+
+        const position = payload.position ?? {
+            x:
+                projectiles.reduce((sum, proj) => sum + proj.x, 0) /
+                projectiles.length,
+            y:
+                projectiles.reduce((sum, proj) => sum + proj.y, 0) /
+                projectiles.length,
+        };
+
+        this.events.emit(GameEvent.Explosion, {
+            x: position.x,
+            y: position.y,
+            type: GameEvent.Explosion,
+        });
+        this.events.emit(GameEvent.ProjectileHitProjectile);
+        projectiles.forEach((proj) => proj.destroy());
     };
 
     private handleMatchEnded = (payload: MatchEndedPayload) => {

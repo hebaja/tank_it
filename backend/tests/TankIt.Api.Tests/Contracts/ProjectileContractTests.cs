@@ -52,7 +52,8 @@ public sealed class ProjectileContractTests
                 "timestamp": 112,
                 "sequence": 2
               },
-              "timestamp": 113
+              "timestamp": 113,
+              "position": { "x": 20, "y": 30 }
             }
             """;
 
@@ -62,7 +63,45 @@ public sealed class ProjectileContractTests
         Assert.Equal("projectile-a", payload.ProjectileA.ProjectileId);
         Assert.Equal("red", payload.ProjectileB.Color);
         Assert.Equal(30, payload.ProjectileB.Origin.X);
+        Assert.NotNull(payload.Position);
+        Assert.Equal(20, payload.Position.X);
+        Assert.Equal(30, payload.Position.Y);
         Assert.Equal(113, payload.Timestamp);
+    }
+
+    [Fact]
+    public void ProjectilesCollide_AllowsMissingPosition()
+    {
+        const string json = """
+            {
+              "projectileA": {
+                "roomId": "room-1",
+                "ownerId": "blue",
+                "projectileId": "projectile-a",
+                "origin": { "x": 10, "y": 20 },
+                "angle": 90,
+                "color": "blue",
+                "timestamp": 111,
+                "sequence": 1
+              },
+              "projectileB": {
+                "roomId": "room-1",
+                "ownerId": "red",
+                "projectileId": "projectile-b",
+                "origin": { "x": 30, "y": 40 },
+                "angle": 180,
+                "color": "red",
+                "timestamp": 112,
+                "sequence": 2
+              },
+              "timestamp": 113
+            }
+            """;
+
+        var payload = JsonSerializer.Deserialize<ProjectilesCollideRequest>(json, WebJson);
+
+        Assert.NotNull(payload);
+        Assert.Null(payload.Position);
     }
 
     [Fact]
