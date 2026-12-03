@@ -14,10 +14,12 @@ import { LobbyScreen } from './LobbyScreen';
 
 /** Authenticated app shell: brand bar with the signed-in user + the lobby. */
 export function AppShell() {
-    const { session, logout } = useAuth();
+    const { session, status, logout } = useAuth();
     const username = session?.username ?? 'Guest';
     const initial = username.charAt(0).toUpperCase() || '?';
-    const signedIn = session !== null;
+    // Signing a guest out would throw away its identity; only real accounts
+    // get the sign-out button.
+    const signedIn = status === 'authenticated';
 
     return (
         <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
@@ -58,7 +60,7 @@ export function AppShell() {
                         >
                             Tank It!
                         </Typography>
-                        <Tooltip title="Signed in">
+                        <Tooltip title={signedIn ? 'Signed in' : 'Guest'}>
                             <Box
                                 sx={{
                                     display: 'flex',

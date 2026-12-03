@@ -100,6 +100,11 @@ export function refresh(refreshToken: string): Promise<AuthResponse> {
     return post<AuthResponse>('/api/auth/refresh', { refreshToken });
 }
 
+/** Creates an anonymous guest account; `username` is only a suggestion. */
+export function guest(username: string): Promise<AuthResponse> {
+    return post<AuthResponse>('/api/auth/guest', { username });
+}
+
 const OAUTH_START_PATH: Record<OAuthProvider, string> = {
     google: 'google',
     github: 'github',

@@ -14,6 +14,64 @@ function unexpectedFetch(url: string): never {
     throw new Error(`unexpected request: ${url}`);
 }
 
+describe('AuthContext guest sessions', () => {
+    it('creates a guest account once when an anonymous visitor plays online', async () => {
+        const guest = makeAuthResponse({
+            userId: '99999999-2222-3333-4444-555555555555',
+            username: 'brave_red_otter',
+            isGuest: true,
+        });
+        const fetchMock = stubFetch((url) => {
+            if (url.endsWith('/api/auth/guest')) return jsonResponse(guest);
+            return unexpectedFetch(url);
+        });
+        const app = await renderApp();
+        await app.screen.findByRole('heading', { name: 'Tank It!' });
+
+        await app.user.click(
+            app.screen.getByRole('button', { name: 'Online Play' }),
+        );
+
+        expect(
+            await app.screen.findByText('brave_red_otter'),
+        ).toBeInTheDocument();
+        expect(fetchUrls(fetchMock)).toEqual([`${API_ORIGIN}/api/auth/guest`]);
+        const body = requestBody(fetchMock.mock.calls[0]) as {
+            username: string;
+        };
+        expect(body.username).toMatch(/^[a-z]+(_[a-z]+)+$/);
+        expect(JSON.parse(localStorage.getItem('tankit.user') ?? '{}')).toEqual(
+            {
+                id: guest.userId,
+                username: 'brave_red_otter',
+                isGuest: true,
+            },
+        );
+        // A guest cannot sign out (it would throw its identity away).
+        expect(
+            app.screen.queryByRole('button', { name: /sign out/i }),
+        ).toBeNull();
+    });
+
+    it('reuses a stored guest session instead of creating another one', async () => {
+        seedSession({ username: 'lucky_cat', isGuest: true });
+        const fetchMock = stubFetch(unexpectedFetch);
+        const app = await renderApp();
+
+        expect(await app.screen.findByText('lucky_cat')).toBeInTheDocument();
+        // Guests still see Login (not Logout) on the landing page.
+        expect(
+            app.screen.getByRole('button', { name: 'Login' }),
+        ).toBeInTheDocument();
+
+        await app.user.click(
+            app.screen.getByRole('button', { name: 'Online Play' }),
+        );
+
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+});
+
 describe('AuthContext boot', () => {
     it('starts anonymous when nothing is stored', async () => {
         const fetchMock = stubFetch(unexpectedFetch);

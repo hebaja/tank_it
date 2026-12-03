@@ -11,11 +11,16 @@ const EXPIRY_SKEW_MS = 30_000;
 interface StoredUser {
     id: string;
     username: string;
+    isGuest?: boolean;
 }
 
 export function saveSession(res: AuthResponse): void {
     try {
-        const user: StoredUser = { id: res.userId, username: res.username };
+        const user: StoredUser = {
+            id: res.userId,
+            username: res.username,
+            isGuest: res.isGuest === true,
+        };
         localStorage.setItem(ACCESS_KEY, res.accessToken);
         localStorage.setItem(REFRESH_KEY, res.refreshToken);
         localStorage.setItem(EXPIRES_KEY, res.accessTokenExpiresAt);
@@ -42,6 +47,7 @@ export function loadSession(): Session | null {
             accessTokenExpiresAt,
             userId: user.id,
             username: user.username,
+            ...(user.isGuest ? { isGuest: true } : {}),
         };
     } catch {
         return null;
