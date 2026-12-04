@@ -15,7 +15,7 @@ internal sealed class TestHubCallerContext(string connectionId, Guid? userId = n
 {
     public Guid UserId { get; } = userId ?? UserIdFor(connectionId);
 
-    public string Username => $"user_{connectionId}";
+    public string Username => $"user_{ConnectionId}";
 
     public override string ConnectionId { get; } = connectionId;
     public override string? UserIdentifier => UserId.ToString();
