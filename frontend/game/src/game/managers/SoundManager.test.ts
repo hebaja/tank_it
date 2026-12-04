@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Scene } from 'phaser';
+import { GameEvent } from '../config/events';
 import {
     MUSIC_TRACKS,
     MUSIC_VOLUME,
+    SFX_VOLUME,
     SoundManager,
     type MusicTrack,
 } from './SoundManager';
@@ -23,23 +25,40 @@ interface Listener {
 }
 
 class FakeEmitter {
-    private readonly listeners = new Map<string, Set<Handler>>();
+    private readonly listeners = new Map<string, Listener[]>();
 
-    on(event: string, handler: Handler): this {
-        if (!this.listeners.has(event)) this.listeners.set(event, new Set());
-        this.listeners.get(event)?.add(handler);
+    on(event: string, handler: Handler, context?: unknown): this {
+        const listeners = this.listeners.get(event) ?? [];
+        listeners.push({ handler, context });
+        this.listeners.set(event, listeners);
         return this;
     }
 
-    off(event: string, handler: Handler): this {
-        this.listeners.get(event)?.delete(handler);
+    off(event: string, handler: Handler, context?: unknown): this {
+        const listeners = this.listeners.get(event) ?? [];
+        this.listeners.set(
+            event,
+            listeners.filter(
+                (listener) =>
+                    listener.handler !== handler ||
+                    listener.context !== context,
+            ),
+        );
         return this;
+    }
+
+    emit(event: string, ...args: unknown[]) {
+        const listeners = this.listeners.get(event) ?? [];
+        listeners.forEach(({ handler, context }) => {
+            handler.call(context, ...args);
+        });
     }
 }
 
 class FakeSound {
     readonly play = vi.fn(() => true);
     readonly destroy = vi.fn();
+    readonly setVolume = vi.fn();
 
     private readonly listeners = new Map<string, Listener[]>();
 
@@ -82,17 +101,19 @@ class FakeSoundManager {
     });
 }
 
-interface MusicHarness {
+interface SoundHarness {
     manager: SoundManager;
+    events: FakeEmitter;
     sound: FakeSoundManager;
     intro: FakeSound;
     loop: FakeSound;
 }
 
-function createHarness(track: MusicTrack = 'track01'): MusicHarness {
+function createHarness(track: MusicTrack = 'track01'): SoundHarness {
     const sound = new FakeSoundManager();
+    const events = new FakeEmitter();
     const scene = {
-        events: new FakeEmitter(),
+        events,
         sound,
         time: { addEvent: vi.fn() },
     } as unknown as Scene;
@@ -100,6 +121,7 @@ function createHarness(track: MusicTrack = 'track01'): MusicHarness {
 
     return {
         manager,
+        events,
         sound,
         intro: sound.sounds[0],
         loop: sound.sounds[1],
@@ -214,5 +236,126 @@ describe('SoundManager music', () => {
         second.intro.emit('complete');
 
         expect(second.loop.play).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('SoundManager volume', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('applies music volume changes to intro and loop', () => {
+        const { events, intro, loop } = createHarness();
+
+        events.emit(GameEvent.ChangeMusicVolume, 0.3);
+
+        expect(intro.setVolume).toHaveBeenLastCalledWith(0.3);
+        expect(loop.setVolume).toHaveBeenLastCalledWith(0.3);
+    });
+
+    it('ducks and restores the user-selected music volume', () => {
+        const { events, intro, loop } = createHarness();
+
+        events.emit(GameEvent.ChangeMusicVolume, 0.6);
+        events.emit(GameEvent.MusicDuck);
+
+        expect(intro.setVolume).toHaveBeenLastCalledWith(0.3);
+        expect(loop.setVolume).toHaveBeenLastCalledWith(0.3);
+
+        events.emit(GameEvent.MusicRestore);
+
+        expect(intro.setVolume).toHaveBeenLastCalledWith(0.6);
+        expect(loop.setVolume).toHaveBeenLastCalledWith(0.6);
+    });
+
+    it('keeps ducking when music volume changes while ducked', () => {
+        const { events, intro, loop } = createHarness();
+
+        events.emit(GameEvent.MusicDuck);
+        events.emit(GameEvent.ChangeMusicVolume, 0.8);
+
+        expect(intro.setVolume).toHaveBeenLastCalledWith(0.4);
+        expect(loop.setVolume).toHaveBeenLastCalledWith(0.4);
+
+        events.emit(GameEvent.MusicRestore);
+
+        expect(intro.setVolume).toHaveBeenLastCalledWith(0.8);
+        expect(loop.setVolume).toHaveBeenLastCalledWith(0.8);
+    });
+
+    it('clamps music volume to the valid range', () => {
+        const { events, intro, loop } = createHarness();
+
+        events.emit(GameEvent.ChangeMusicVolume, 2);
+
+        expect(intro.setVolume).toHaveBeenLastCalledWith(1);
+        expect(loop.setVolume).toHaveBeenLastCalledWith(1);
+
+        events.emit(GameEvent.ChangeMusicVolume, -1);
+
+        expect(intro.setVolume).toHaveBeenLastCalledWith(0);
+        expect(loop.setVolume).toHaveBeenLastCalledWith(0);
+    });
+
+    it('plays sfx using the selected sfx volume', () => {
+        const { events, sound } = createHarness();
+
+        events.emit(GameEvent.ChangeSfxVolume, 0.5);
+        events.emit(GameEvent.ProjectileFireSfx);
+
+        expect(sound.play).toHaveBeenLastCalledWith('tank-fire', {
+            volume: 0.5,
+        });
+    });
+
+    it('keeps relative sfx gains', () => {
+        const { events, sound } = createHarness();
+
+        events.emit(GameEvent.ProjectileFireFail);
+
+        expect(sound.play).toHaveBeenLastCalledWith('tank-fire-fail', {
+            volume: SFX_VOLUME * 0.25,
+        });
+    });
+
+    it('applies sfx volume changes to the active warning sound', () => {
+        const { manager, events, sound } = createHarness();
+
+        manager.handleDangerWarning();
+        const warning = sound.sounds[sound.sounds.length - 1];
+
+        expect(sound.add).toHaveBeenLastCalledWith('danger-warning', {
+            volume: SFX_VOLUME * 0.5,
+        });
+
+        events.emit(GameEvent.ChangeSfxVolume, 0.2);
+
+        expect(warning.setVolume).toHaveBeenLastCalledWith(0.1);
+    });
+
+    it('clamps sfx volume to the valid range', () => {
+        const { manager, events, sound } = createHarness();
+
+        manager.handleDangerWarning();
+        const warning = sound.sounds[sound.sounds.length - 1];
+
+        events.emit(GameEvent.ChangeSfxVolume, 2);
+        expect(warning.setVolume).toHaveBeenLastCalledWith(0.5);
+
+        events.emit(GameEvent.ChangeSfxVolume, -1);
+        expect(warning.setVolume).toHaveBeenLastCalledWith(0);
+    });
+
+    it('removes volume listeners on destroy', () => {
+        const { manager, events, intro, loop } = createHarness();
+
+        manager.destroy();
+
+        events.emit(GameEvent.ChangeMusicVolume, 0.5);
+        events.emit(GameEvent.MusicDuck);
+        events.emit(GameEvent.MusicRestore);
+
+        expect(intro.setVolume).not.toHaveBeenCalled();
+        expect(loop.setVolume).not.toHaveBeenCalled();
     });
 });
