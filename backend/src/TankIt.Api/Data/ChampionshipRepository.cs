@@ -11,14 +11,14 @@ public sealed class ChampionshipRepository(AppDbContext db)
 {
     private readonly AppDbContext _db = db;
 
-    public Task<Championship?> GetByIdAsync(Guid id, CancellationToken ct = default)
-        => Aggregate().FirstOrDefaultAsync(c => c.Id == id, ct);
+    public async Task<Championship?> GetByIdAsync(Guid id, CancellationToken ct = default)
+        => FillUsernames(await Aggregate().FirstOrDefaultAsync(c => c.Id == id, ct));
 
-    public Task<Championship?> GetActiveByRoomIdAsync(string roomId, CancellationToken ct = default)
-        => Aggregate()
+    public async Task<Championship?> GetActiveByRoomIdAsync(string roomId, CancellationToken ct = default)
+        => FillUsernames(await Aggregate()
             .Where(c => c.RoomId == roomId && c.Status != ChampionshipStatus.Completed)
             .OrderByDescending(c => c.CreatedAt)
-            .FirstOrDefaultAsync(ct);
+            .FirstOrDefaultAsync(ct));
 
     public Task<Match?> GetLastMatchAsync(Guid championshipId, CancellationToken ct = default)
         => _db.Matches
@@ -30,8 +30,26 @@ public sealed class ChampionshipRepository(AppDbContext db)
     private IQueryable<Championship> Aggregate()
         => _db.Championships
             .Include(c => c.Participants)
+                .ThenInclude(p => p.User)
             .Include(c => c.Matches)
-                .ThenInclude(m => m.Participants);
+                .ThenInclude(m => m.Participants)
+                    .ThenInclude(p => p.User);
+
+    // The in-memory aggregate reads usernames from the unmapped snapshot so it
+    // never depends on navigation properties being loaded.
+    private static Championship? FillUsernames(Championship? championship)
+    {
+        if (championship is null)
+            return null;
+
+        foreach (var participant in championship.Participants)
+            participant.Username ??= participant.User?.Username;
+
+        foreach (var participant in championship.Matches.SelectMany(m => m.Participants))
+            participant.Username ??= participant.User?.Username;
+
+        return championship;
+    }
 
     public async Task SaveAsync(Championship championship, CancellationToken ct = default)
     {

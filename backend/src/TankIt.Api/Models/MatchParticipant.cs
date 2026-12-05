@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations.Schema;
+
 namespace TankIt.Api.Models;
 
 public class MatchParticipant
@@ -7,6 +9,12 @@ public class MatchParticipant
     public Match? Match { get; set; }
     public Guid? UserId { get; set; }
     public User? User { get; set; }
+    /// <summary>
+    /// In-memory snapshot of the player's username, filled on join (from the
+    /// JWT) or on load (from <see cref="User"/>). Not persisted.
+    /// </summary>
+    [NotMapped]
+    public string? Username { get; set; }
     public bool IsAi { get; set; }
     public bool IsMatchWinner { get; set; }
     public bool IsDone { get; set; }

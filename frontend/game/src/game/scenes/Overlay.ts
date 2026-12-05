@@ -261,9 +261,7 @@ export class Overlay extends Scene {
             score = this.matchInfo.ft;
         }
         for (let i = 0; i < score; i++) {
-            const image = this.add
-                .image(0, 0, `token_${tankText}`)
-                .setScale(0.5);
+            const image = this.add.image(0, 0, `token_${color}`).setScale(0.5);
             image.setX((image.width / 2) * i);
             tokens.push(image);
             if (i == this.matchInfo.ft - 1 && extra) {

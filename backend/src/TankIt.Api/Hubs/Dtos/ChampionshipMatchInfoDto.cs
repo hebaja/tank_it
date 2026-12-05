@@ -18,6 +18,7 @@ public sealed class TankScoreInfo
 {
     public string Label { get; init; } = "";
     public string User { get; init; } = "";
+    public Guid? UserId { get; init; }
     public string Color { get; init; } = "";
     public short? Score { get; init; } = 0;
     public short? Placement { get; init; }

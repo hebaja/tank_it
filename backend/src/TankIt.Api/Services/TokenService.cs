@@ -20,6 +20,8 @@ public sealed class JwtOptions
 
 public sealed class TokenService(IConfiguration config, IOptions<JwtOptions> jwtOptions)
 {
+    public const string GuestClaim = "guest";
+
     private readonly byte[] _key = ResolveKey(config);
     private readonly JwtOptions _options = jwtOptions.Value;
 
@@ -36,14 +38,19 @@ public sealed class TokenService(IConfiguration config, IOptions<JwtOptions> jwt
     {
         var expiresAt = DateTimeOffset.UtcNow.AddMinutes(_options.AccessTokenMinutes);
         var handler = new JwtSecurityTokenHandler();
+        List<Claim> claims = [
+            new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
+            new(JwtRegisteredClaimNames.UniqueName, user.Username),
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+        ];
+        if (!string.IsNullOrEmpty(user.Email))
+            claims.Add(new(JwtRegisteredClaimNames.Email, user.Email));
+        if (user.IsGuest)
+            claims.Add(new(GuestClaim, "true"));
+
         var descriptor = new SecurityTokenDescriptor
         {
-            Subject = new ClaimsIdentity([
-                new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
-                new Claim(JwtRegisteredClaimNames.UniqueName, user.Username),
-                new Claim(JwtRegisteredClaimNames.Email, user.Email),
-                new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
-            ]),
+            Subject = new ClaimsIdentity(claims),
             Expires = expiresAt.UtcDateTime,
             SigningCredentials = new SigningCredentials(
                 new SymmetricSecurityKey(_key), SecurityAlgorithms.HmacSha256Signature),

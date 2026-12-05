@@ -39,7 +39,11 @@ export function seedSession(overrides: Partial<Session> = {}): Session {
     );
     localStorage.setItem(
         'tankit.user',
-        JSON.stringify({ id: session.userId, username: session.username }),
+        JSON.stringify({
+            id: session.userId,
+            username: session.username,
+            ...(session.isGuest ? { isGuest: true } : {}),
+        }),
     );
     return session;
 }

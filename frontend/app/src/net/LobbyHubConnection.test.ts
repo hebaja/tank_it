@@ -53,6 +53,7 @@ const fake = vi.hoisted(() => {
     const state = {
         connections: [] as FakeHubConnection[],
         builder: { url: null as string | null, automaticReconnect: 0 },
+        options: null as unknown,
     };
 
     return { FakeHubConnection, state };
@@ -60,8 +61,9 @@ const fake = vi.hoisted(() => {
 
 vi.mock('@microsoft/signalr', () => ({
     HubConnectionBuilder: class {
-        withUrl(url: string) {
+        withUrl(url: string, options?: unknown) {
             fake.state.builder.url = url;
+            fake.state.options = options ?? null;
             return this;
         }
 
@@ -97,6 +99,15 @@ describe('LobbyHubConnection', () => {
         fake.state.connections.length = 0;
         fake.state.builder.url = null;
         fake.state.builder.automaticReconnect = 0;
+    });
+
+    it('passes the access token factory to SignalR', async () => {
+        const tokenFactory = () => 'jwt-token';
+        new LobbyHubConnection('http://backend.test/hubs/game', tokenFactory);
+
+        expect(fake.state.options).toEqual({
+            accessTokenFactory: tokenFactory,
+        });
     });
 
     it('configures the hub URL and automatic reconnect', async () => {

@@ -1,5 +1,6 @@
 import { Color } from '../game/config/color.ts';
 import type { GameMode } from './contracts.ts';
+import { GameAuth, stripTicketFromUrl } from './gameAuth.ts';
 
 export interface SessionConfig {
     roomId: string;
@@ -7,6 +8,8 @@ export interface SessionConfig {
     hubUrl?: string;
     champId?: string;
     mode: GameMode;
+    /** Single-use lobby ticket; exchanged for the game's own JWT pair. */
+    ticket?: string;
 }
 
 const params = new URLSearchParams(window.location.search);
@@ -17,7 +20,13 @@ export const sessionConfig: SessionConfig = {
     hubUrl: params.get('hubUrl') ?? undefined,
     champId: params.get('champId') ?? undefined,
     mode: params.get('mode') === 'championship' ? 'championship' : 'single',
+    ticket: params.get('ticket') ?? undefined,
 };
+
+stripTicketFromUrl();
+
+/** Identity of this player for the hub connection (registered or guest). */
+export const gameAuth = new GameAuth(sessionConfig.ticket);
 
 export function configureSession(overrides: Partial<SessionConfig>) {
     Object.assign(sessionConfig, overrides);

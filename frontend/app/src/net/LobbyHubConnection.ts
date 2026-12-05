@@ -14,9 +14,16 @@ export class LobbyHubConnection {
     private conn: signalR.HubConnection;
     private started: Promise<void> | null = null;
 
-    constructor(hubUrl: string = DEFAULT_HUB_URL) {
+    /**
+     * @param accessTokenFactory Called on every (re)connect; the hub requires
+     * a JWT (registered or guest account).
+     */
+    constructor(
+        hubUrl: string = DEFAULT_HUB_URL,
+        accessTokenFactory?: () => string | Promise<string>,
+    ) {
         this.conn = new signalR.HubConnectionBuilder()
-            .withUrl(hubUrl)
+            .withUrl(hubUrl, accessTokenFactory ? { accessTokenFactory } : {})
             .withAutomaticReconnect()
             .build();
     }

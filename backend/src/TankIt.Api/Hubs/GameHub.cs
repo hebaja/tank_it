@@ -1,3 +1,5 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
 using Microsoft.AspNetCore.SignalR;
 using TankIt.Api.Hubs.Dtos;
 using TankIt.Api.Models;
@@ -81,27 +83,40 @@ public class GameHub : Hub<IGameClient>
             throw new HubException("color is required");
 
         var gameMode = GameModeExtensions.FromWireValue(mode);
+        var (userId, username) = CurrentUser();
 
         await Groups.AddToGroupAsync(Context.ConnectionId, roomId);
-        _rooms.TrackJoin(roomId, Context.ConnectionId, color);
+        _rooms.TrackJoin(roomId, Context.ConnectionId, color, userId, username);
         _rooms.TrackRoomCreation(roomId);
         _deathWall.EnsureStarted(roomId);
 
         var (championship, created) = await _championships.GetOrCreateByRoomIdAsync(roomId, gameMode);
 
-        // Upsert by color: the lobby and game connections of the same player may
-        // both join with the same color after a redirect.
+        // Upsert by user: the lobby and game connections of the same player both
+        // join after the redirect. Fall back to an unclaimed seat of the same
+        // color (e.g. one restored from an older, anonymous save).
         lock (championship)
         {
-            if (championship.Participants.All(p => p.TankColor != color))
+            var seat = championship.Participants.FirstOrDefault(p => p.UserId == userId)
+                ?? championship.Participants.FirstOrDefault(
+                    p => p.TankColor == color && p.UserId is null && !p.IsAi);
+
+            if (seat is null)
             {
                 championship.Participants.Add(new ChampionshipParticipant
                 {
                     Id = Guid.NewGuid(),
                     ChampionshipId = championship.Id,
+                    UserId = userId,
+                    Username = username,
                     IsAi = false,
                     TankColor = color,
                 });
+            }
+            else
+            {
+                seat.UserId = userId;
+                seat.Username = username;
             }
         }
 
@@ -122,6 +137,8 @@ public class GameHub : Hub<IGameClient>
         {
             ConnectionId = Context.ConnectionId,
             Color = color,
+            UserId = userId,
+            Username = username,
             ChampionshipId = championship.Id
         });
 
@@ -136,6 +153,20 @@ public class GameHub : Hub<IGameClient>
             Players = players,
             DeathWallStep = _deathWall.GetStep(roomId)
         };
+    }
+
+    // The hub requires authorization, so every caller carries a JWT whose
+    // subject is the user id (registered or guest).
+    private (Guid UserId, string Username) CurrentUser()
+    {
+        if (!Guid.TryParse(Context.UserIdentifier, out var userId))
+            throw new HubException("Authenticated user is required");
+
+        var username = Context.User?.FindFirstValue(JwtRegisteredClaimNames.UniqueName)
+            ?? Context.User?.FindFirstValue(ClaimTypes.Name)
+            ?? "player";
+
+        return (userId, username);
     }
 
     private async Task<Guid?> ResolveChampionshipIdAsync(string? champId, bool mustExist = false)
@@ -388,7 +419,7 @@ public class GameHub : Hub<IGameClient>
             participant.IsChampionshipWinner = false;
             match.Deaths = (short)((match.Deaths ?? 0) + 1);
 
-            _settlement.RecordDeath(match.Id, participant.TankColor, wallStep);
+            _settlement.RecordDeath(match.Id, participant.Id, wallStep);
 
             var alive = match.Participants.Count(p => !p.IsDone);
             if (alive <= 1)

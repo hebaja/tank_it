@@ -16,11 +16,12 @@ import { OAUTH_PROVIDERS, type OAuthProvider } from './types';
  * browser and returns the provider-challenge URL.
  */
 export function LinkedAccounts() {
-    const { session } = useAuth();
+    const { session, status } = useAuth();
     const [busy, setBusy] = useState<OAuthProvider | null>(null);
     const [error, setError] = useState<string | null>(null);
 
-    if (!session) return null;
+    // Linking a provider to a guest account is not supported (yet).
+    if (!session || status !== 'authenticated') return null;
 
     const start = async (provider: OAuthProvider) => {
         setBusy(provider);

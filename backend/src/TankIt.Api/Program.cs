@@ -54,7 +54,9 @@ builder.Services.Configure<OAuthTicketOptions>(
 // reads once before exchanging it for the app's own JWT.
 var authBuilder = builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(o => o.TokenValidationParameters = new TokenValidationParameters
+    .AddJwtBearer(o =>
+{
+    o.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuerSigningKey = true,
         IssuerSigningKey = new SymmetricSecurityKey(jwtKeyBytes),
@@ -62,7 +64,21 @@ var authBuilder = builder.Services
         ValidateAudience = false,
         ValidateLifetime = true,
         ClockSkew = TimeSpan.FromMinutes(1),
-    });
+    };
+    // Browsers cannot set headers on WebSocket/SSE requests, so the SignalR
+    // client sends the JWT as ?access_token=. Only honor it for hub paths.
+    o.Events = new JwtBearerEvents
+    {
+        OnMessageReceived = context =>
+        {
+            var accessToken = context.Request.Query["access_token"];
+            if (!string.IsNullOrEmpty(accessToken)
+                && context.HttpContext.Request.Path.StartsWithSegments("/hubs"))
+                context.Token = accessToken;
+            return Task.CompletedTask;
+        },
+    };
+});
 
 authBuilder.AddCookie(AuthSchemes.External, o =>
 {
@@ -122,6 +138,17 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0,
                 AutoReplenishment = true,
             }));
+    // Guest accounts are created without credentials, so keep creation tight.
+    options.AddPolicy("guest", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true,
+            }));
 });
 
 var app = builder.Build();
@@ -161,7 +188,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
-app.MapHub<GameHub>("/hubs/game");
+app.MapHub<GameHub>("/hubs/game").RequireAuthorization();
 // liveness probe, no DB hit — real check is GET /api/health.
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 

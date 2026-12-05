@@ -1,3 +1,5 @@
+using System.Text;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http.Connections;
@@ -8,7 +10,9 @@ using Microsoft.Extensions.DependencyInjection;
 using TankIt.Api.Data;
 using TankIt.Api.Hubs;
 using TankIt.Api.Hubs.Dtos;
+using Microsoft.IdentityModel.Tokens;
 using TankIt.Api.Services;
+using TankIt.Api.Tests.Fakes;
 
 namespace TankIt.Api.Tests.Integration;
 
@@ -90,6 +94,7 @@ public sealed class GameHubIntegrationTests
     private sealed class TestHubHost : IAsyncDisposable
     {
         private readonly WebApplication _application;
+        private readonly TokenService _tokens = TestTokens.CreateService();
 
         private TestHubHost(WebApplication application) => _application = application;
 
@@ -98,6 +103,17 @@ public sealed class GameHubIntegrationTests
             var builder = WebApplication.CreateBuilder();
             builder.WebHost.UseTestServer();
             builder.Services.AddSignalR();
+            builder.Services
+                .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+                .AddJwtBearer(o => o.TokenValidationParameters = new TokenValidationParameters
+                {
+                    ValidateIssuerSigningKey = true,
+                    IssuerSigningKey = new SymmetricSecurityKey(
+                        Encoding.UTF8.GetBytes(TestTokens.SigningKey)),
+                    ValidateIssuer = false,
+                    ValidateAudience = false,
+                });
+            builder.Services.AddAuthorization();
             builder.Services.AddDbContext<AppDbContext>(options =>
                 options.UseInMemoryDatabase($"gamehub-{Guid.NewGuid()}"));
             builder.Services.AddScoped<ChampionshipRepository>();
@@ -110,7 +126,9 @@ public sealed class GameHubIntegrationTests
             builder.Services.AddSingleton<MatchSettlementService>();
 
             var application = builder.Build();
-            application.MapHub<GameHub>("/hubs/game");
+            application.UseAuthentication();
+            application.UseAuthorization();
+            application.MapHub<GameHub>("/hubs/game").RequireAuthorization();
             await application.StartAsync();
             return new TestHubHost(application);
         }
@@ -121,6 +139,8 @@ public sealed class GameHubIntegrationTests
                 options.HttpMessageHandlerFactory = _ =>
                     _application.GetTestServer().CreateHandler();
                 options.Transports = HttpTransportType.LongPolling;
+                var token = TestTokens.CreateAccessToken(_tokens);
+                options.AccessTokenProvider = () => Task.FromResult<string?>(token);
             })
             .Build();
 

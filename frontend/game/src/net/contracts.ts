@@ -14,6 +14,8 @@ export interface TankMovePayload {
 export interface PlayerInfo {
     connectionId: string;
     color: string;
+    userId?: string;
+    username?: string;
 }
 
 export interface TankInfoPayload {
@@ -35,6 +37,8 @@ export interface RoomJoinedPayload {
 export interface PlayerJoinedPayload {
     connectionId: string;
     color: string;
+    userId?: string;
+    username?: string;
     championshipId?: string;
 }
 
@@ -118,8 +122,11 @@ export interface MatchEndedPayload {
 }
 
 export interface TankScoreInfo {
+    /** Tank color name (also the token texture suffix). */
     label: string;
+    /** Username of the player, or "AI". */
     user: string;
+    userId?: string | null;
     color: string;
     score: number;
     placement: number;

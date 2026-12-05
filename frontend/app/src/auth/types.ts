@@ -7,6 +7,8 @@ export interface AuthResponse {
     refreshToken: string;
     userId: string;
     username: string;
+    /** True for anonymous accounts created by POST /api/auth/guest. */
+    isGuest?: boolean;
 }
 
 /** What the SPA persists locally after any successful auth. */
@@ -16,6 +18,7 @@ export interface Session {
     refreshToken: string;
     userId: string;
     username: string;
+    isGuest?: boolean;
 }
 
 export interface RegisterInput {

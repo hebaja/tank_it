@@ -109,7 +109,7 @@ function ButtonBack({ onBack }: { onBack: () => void }) {
 }
 
 function Routes() {
-    const { status, logout, notice } = useAuth();
+    const { status, logout, notice, ensureSession } = useAuth();
     const [view, setView] = useState<AppView>('landing');
     const [afterAuthView, setAfterAuthView] = useState<'landing' | 'lobby'>(
         'landing',
@@ -134,7 +134,7 @@ function Routes() {
 
     useEffect(() => {
         document.title =
-            view === 'lobby' && status === 'authenticated'
+            view === 'lobby' && status !== 'anonymous'
                 ? 'Tank It! — Lobby'
                 : view === 'auth'
                   ? 'Tank It! — Sign in'
@@ -152,7 +152,10 @@ function Routes() {
     };
 
     const handleOnlinePlay = () => {
-        // Online play is open to everyone — no sign-in required.
+        // Online play is open to everyone — no sign-in required. Visitors
+        // without a session silently get a guest account; the lobby retries
+        // (and surfaces the error) when joining if this fails.
+        ensureSession().catch(() => {});
         setView('lobby');
     };
 

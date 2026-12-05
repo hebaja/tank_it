@@ -19,10 +19,12 @@ export function LandingScreen({
     onLocalPlay,
     onOnlinePlay,
 }: LandingScreenProps) {
-    const { session } = useAuth();
+    const { session, status } = useAuth();
     const { openTerms } = useTerms();
     const username = session?.username ?? '';
-    const authenticated = username.length > 0;
+    // Guests have a session (and a generated name) but are not signed in.
+    const hasName = username.length > 0;
+    const authenticated = status === 'authenticated';
     const initial = username.charAt(0).toUpperCase() || '?';
 
     return (
@@ -45,7 +47,7 @@ export function LandingScreen({
                     minHeight: 40,
                 }}
             >
-                {authenticated ? (
+                {hasName ? (
                     <>
                         <Box
                             sx={{

@@ -17,7 +17,7 @@ namespace TankIt.Api.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.11")
+                .HasAnnotation("ProductVersion", "10.0.13")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -451,7 +451,7 @@ namespace TankIt.Api.Migrations
 
                     b.ToTable("oauth_login_tickets", null, t =>
                         {
-                            t.HasCheckConstraint("oauth_login_tickets_purpose_check", "purpose IN ('login', 'link')");
+                            t.HasCheckConstraint("oauth_login_tickets_purpose_check", "purpose IN ('login', 'link', 'game')");
                         });
                 });
 
@@ -577,10 +577,13 @@ namespace TankIt.Api.Migrations
                         .HasColumnName("display_name");
 
                     b.Property<string>("Email")
-                        .IsRequired()
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
                         .HasColumnName("email");
+
+                    b.Property<bool>("IsGuest")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_guest");
 
                     b.Property<string>("PasswordHash")
                         .HasMaxLength(255)

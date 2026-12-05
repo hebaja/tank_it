@@ -90,7 +90,7 @@ internal sealed class HubFixture
             .Returns(Task.CompletedTask);
     }
 
-    public GameHub CreateHub(string connectionId)
+    public GameHub CreateHub(string connectionId, Guid? userId = null)
         => new(
             NullLogger<GameHub>.Instance,
             Rooms,
@@ -98,7 +98,7 @@ internal sealed class HubFixture
             Championships,
             Settlement)
         {
-            Context = new TestHubCallerContext(connectionId),
+            Context = new TestHubCallerContext(connectionId, userId),
             Clients = Clients.Object,
             Groups = Groups.Object,
         };

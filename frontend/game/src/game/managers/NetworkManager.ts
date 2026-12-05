@@ -1,7 +1,7 @@
 import { Scene } from 'phaser';
 import { GameHubConnection } from '../../net/GameHubConnection';
 import { GameEvent } from '../config/events';
-import { sessionConfig } from '../../net/sessionConfig';
+import { gameAuth, sessionConfig } from '../../net/sessionConfig';
 import type {
     BarrelDestroyPayload,
     BlockDestroyPayload,
@@ -27,7 +27,9 @@ export class NetworkManager {
 
     constructor(scene: Scene) {
         this.scene = scene;
-        this.hub = new GameHubConnection(sessionConfig.hubUrl);
+        this.hub = new GameHubConnection(sessionConfig.hubUrl, () =>
+            gameAuth.getAccessToken(),
+        );
         this.hub.onTankMoved(this.handleTankMoved);
         this.hub.onMatchStarted(this.handleMatchStarted);
         this.hub.onDeathWallStep(this.handleDeathWallStep);
