@@ -105,6 +105,8 @@ export interface ProjectilePayload {
 export interface ProjectilesCollidePayload {
     projectileA: ProjectilePayload;
     projectileB: ProjectilePayload;
+    /** Collision midpoint; optional for clients that predate this field. */
+    position?: Position;
     timestamp: number;
 }
 
