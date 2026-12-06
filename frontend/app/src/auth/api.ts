@@ -5,10 +5,23 @@ import type {
     RegisterInput,
 } from './types';
 
+const DEFAULT_HUB_URL =
+    import.meta.env.VITE_HUB_URL ?? 'http://localhost:8080/hubs/game';
+
+/**
+ * Backend origin. Uses VITE_API_URL when set; otherwise derives it from the hub
+ * URL, so the same-origin production build (`/hubs/game`) calls `/api/...`.
+ */
+export function resolveApiBase(
+    configured: string | undefined = import.meta.env.VITE_API_URL,
+    hubUrl: string = DEFAULT_HUB_URL,
+): string {
+    if (configured) return configured.replace(/\/+$/, '');
+    return hubUrl.replace(/\/hubs\/.*$/, '').replace(/\/+$/, '');
+}
+
 /** Backend origin; browser calls it directly (CORS allows the dev origins). */
-export const API_BASE = String(
-    import.meta.env.VITE_API_URL ?? 'http://localhost:8080',
-).replace(/\/+$/, '');
+export const API_BASE = resolveApiBase();
 
 /** Any non-2xx response — carries a message ready to show in the UI. */
 export class ApiError extends Error {
