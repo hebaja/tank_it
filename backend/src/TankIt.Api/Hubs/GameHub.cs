@@ -97,6 +97,11 @@ public class GameHub : Hub<IGameClient>
         // color (e.g. one restored from an older, anonymous save).
         lock (championship)
         {
+            // CPU rooms are solo: only the player who created the bots may join.
+            if (championship.Participants.Any(p => p.IsAi)
+                && championship.Participants.All(p => p.UserId != userId))
+                throw new HubException("This room is a solo game against the CPU");
+
             var seat = championship.Participants.FirstOrDefault(p => p.UserId == userId)
                 ?? championship.Participants.FirstOrDefault(
                     p => p.TankColor == color && p.UserId is null && !p.IsAi);
@@ -151,7 +156,8 @@ public class GameHub : Hub<IGameClient>
             RandomBarrelPositions = barrels,
             RoomCreatedAt = _rooms.GetRoomCreatedAt(roomId),
             Players = players,
-            DeathWallStep = _deathWall.GetStep(roomId)
+            DeathWallStep = _deathWall.GetStep(roomId),
+            AiColors = AiColorsOf(championship)
         };
     }
 
@@ -207,6 +213,61 @@ public class GameHub : Hub<IGameClient>
         {
             ConnectionId = Context.ConnectionId
         });
+    }
+
+    /// <summary>
+    /// Fills every free color of the caller's room with a CPU seat so a single
+    /// player can play against bots. The bots are simulated by the caller's
+    /// client. Idempotent. Returns the CPU colors.
+    /// </summary>
+    public async Task<string[]> AddAiOpponents(string roomId)
+    {
+        if (string.IsNullOrWhiteSpace(roomId))
+            throw new HubException("roomId is required");
+
+        var (userId, _) = CurrentUser();
+        var championship = await _championships.GetByRoomIdAsync(roomId)
+            ?? throw new HubException($"Championship for Room {roomId} not found");
+
+        lock (championship)
+        {
+            if (championship.Status != ChampionshipStatus.Pending)
+                throw new HubException("CPU opponents can only be added before the first match");
+
+            var humans = championship.Participants.Where(p => !p.IsAi).ToArray();
+            if (humans.Length != 1 || humans[0].UserId != userId)
+                throw new HubException("CPU opponents are only available when playing alone");
+
+            foreach (var color in TankColors.All)
+            {
+                if (championship.Participants.Any(p => p.TankColor == color))
+                    continue;
+
+                championship.Participants.Add(new ChampionshipParticipant
+                {
+                    Id = Guid.NewGuid(),
+                    ChampionshipId = championship.Id,
+                    UserId = null,
+                    Username = $"CPU {color}",
+                    IsAi = true,
+                    TankColor = color,
+                });
+            }
+        }
+
+        await _championships.PersistAsync(championship);
+
+        var aiColors = AiColorsOf(championship);
+        _logger.LogInformation(
+            "AddAiOpponents | Room {RoomId} | Championship {ChampId} | ai={AiColors}",
+            roomId, championship.Id, string.Join(",", aiColors));
+        return aiColors;
+    }
+
+    private static string[] AiColorsOf(Championship championship)
+    {
+        lock (championship)
+            return [.. championship.Participants.Where(p => p.IsAi).Select(p => p.TankColor)];
     }
 
     private async Task<Championship?> ResolveChampionshipForLeaveAsync(string roomId, string? champId)
@@ -290,6 +351,7 @@ public class GameHub : Hub<IGameClient>
             MatchId = match.Id,
             Players = players,
             ActiveColors = [.. match.Participants.Select(p => p.TankColor)],
+            AiColors = [.. match.Participants.Where(p => p.IsAi).Select(p => p.TankColor)],
             RandomBarrelPositions = barrels
         });
     }

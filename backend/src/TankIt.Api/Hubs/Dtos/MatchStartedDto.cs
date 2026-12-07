@@ -9,6 +9,8 @@ public class MatchStartedDto
     public PlayerInfo[] Players { get; init; } = [];
     /// <summary>Colors actually playing in this match. Excludes eliminated players.</summary>
     public string[] ActiveColors { get; init; } = [];
+    /// <summary>Active colors controlled by the CPU, simulated by the human player's client.</summary>
+    public string[] AiColors { get; init; } = [];
     public BarrelPositionsDto[] RandomBarrelPositions { get; set; } = [];
     public string[] Colors { get; set; } = [];
 }
