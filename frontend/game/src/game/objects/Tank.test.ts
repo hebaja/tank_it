@@ -57,7 +57,11 @@ const phaserMock = vi.hoisted(() => {
         x: number;
         y: number;
         angle = 0;
-        body = { velocity: { x: 0, y: 0 } };
+        body = {
+            velocity: { x: 0, y: 0 },
+            setImmovable: vi.fn(),
+            pushable: true,
+        };
         active = true;
 
         constructor(scene: unknown, x: number, y: number) {
@@ -330,6 +334,24 @@ describe('Tank', () => {
         expect(fireListener).not.toHaveBeenCalled();
         expect(ammo.consumeGauge).toHaveBeenCalledTimes(1);
         expect(projectileMock.instances).toHaveLength(1);
+    });
+
+    it('makes remote tank bodies immovable and leaves local bodies pushable', () => {
+        const remote = createTank(false).tank;
+        const local = createTank(true).tank;
+        const remoteBody = remote.body as unknown as {
+            setImmovable: ReturnType<typeof vi.fn>;
+            pushable: boolean;
+        };
+        const localBody = local.body as unknown as {
+            setImmovable: ReturnType<typeof vi.fn>;
+            pushable: boolean;
+        };
+
+        expect(remoteBody.setImmovable).toHaveBeenCalledWith(true);
+        expect(remoteBody.pushable).toBe(false);
+        expect(localBody.setImmovable).not.toHaveBeenCalled();
+        expect(localBody.pushable).toBe(true);
     });
 
     it('uses the server-provided origin and angle for remote shots', () => {
