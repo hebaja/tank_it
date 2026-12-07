@@ -14,6 +14,32 @@ import {
     TankMovePayload,
 } from '../../net/contracts';
 
+/**
+ * Who drives a tank:
+ * - `keyboard`: the human playing on this client.
+ * - `ai`: a CPU bot simulated on this client.
+ * - `remote`: another client; its pose arrives over the network.
+ */
+export type TankControl = 'keyboard' | 'ai' | 'remote';
+
+/** One frame of driving input, shared by keyboard and AI control. */
+export interface TankIntent {
+    /** -1 = counter-clockwise, 1 = clockwise. */
+    turn: -1 | 0 | 1;
+    /** 1 = forward (gun side), -1 = reverse. */
+    drive: -1 | 0 | 1;
+    /** True on the frame the tank should shoot. */
+    fire: boolean;
+}
+
+/** Decides the intent of an AI-controlled tank every frame. */
+export interface TankBrain {
+    think(tank: Tank): TankIntent;
+    destroy?(): void;
+}
+
+const IDLE: TankIntent = { turn: 0, drive: 0, fire: false };
+
 type TankControls = {
     A: Input.Keyboard.Key;
     D: Input.Keyboard.Key;
@@ -27,7 +53,8 @@ type TankControls = {
 };
 
 export class Tank extends Physics.Arcade.Sprite {
-    private controls: TankControls;
+    private controls?: TankControls;
+    private brain?: TankBrain;
     private projectile: Projectile | null = null;
     private ammoGauge: AmmoGauge;
     private sparkShot?: Phaser.GameObjects.Sprite;
@@ -35,7 +62,7 @@ export class Tank extends Physics.Arcade.Sprite {
     private turnSpeed: number = GAME_CONFIG.tank.turnSpeed;
     private isSlow: boolean = false;
     private color: Color;
-    private isLocal: boolean;
+    private control: TankControl;
     private projectileGroup: Phaser.Physics.Arcade.Group;
     private lastSentAt = 0;
     private lastSentX = 0;
@@ -64,11 +91,11 @@ export class Tank extends Physics.Arcade.Sprite {
         color: Color,
         group: Phaser.Physics.Arcade.Group,
         projectileGroup: Phaser.Physics.Arcade.Group,
-        isLocal: boolean,
+        control: TankControl,
     ) {
         super(scene, x, y, color);
         const keyboard = scene.input.keyboard;
-        if (!keyboard) {
+        if (control === 'keyboard' && !keyboard) {
             throw new Error('Keyboard plugin not available');
         }
         scene.physics.add.existing(this);
@@ -79,10 +106,10 @@ export class Tank extends Physics.Arcade.Sprite {
         this.depth = GAME_CONFIG.depth.tank;
         this.color = color;
         this.projectileGroup = projectileGroup;
-        this.isLocal = isLocal;
+        this.control = control;
         this.angle = angle;
 
-        if (this.isLocal)
+        if (control === 'keyboard' && keyboard)
             this.controls = keyboard.addKeys({
                 A: Input.Keyboard.KeyCodes.A,
                 D: Input.Keyboard.KeyCodes.D,
@@ -100,6 +127,8 @@ export class Tank extends Physics.Arcade.Sprite {
     destroy(fromScene?: boolean): void {
         this.scene?.events.off(Scenes.Events.UPDATE, this.update, this);
         this.ammoGauge?.destroy();
+        this.brain?.destroy?.();
+        this.brain = undefined;
         this.sparkShot?.destroy();
         super.destroy(fromScene);
     }
@@ -117,30 +146,24 @@ export class Tank extends Physics.Arcade.Sprite {
             this.speed = GAME_CONFIG.tank.speed;
         }
 
-        if (this.isLocal && this.body) {
-            if (this.controls.A.isDown || this.controls.LEFT.isDown) {
-                this.angle -= isMoving ? this.turnSpeed + 1 : this.turnSpeed;
+        if (this.getIsLocal() && this.body) {
+            const intent = this.readIntent();
+            if (intent.turn !== 0) {
+                const step = isMoving ? this.turnSpeed + 1 : this.turnSpeed;
+                this.angle += intent.turn * step;
             }
-            if (this.controls.D.isDown || this.controls.RIGHT.isDown) {
-                this.angle += isMoving ? this.turnSpeed + 1 : this.turnSpeed;
-            }
-            if (this.controls.S.isDown || this.controls.DOWN.isDown) {
+            if (intent.drive !== 0) {
+                // The gun points at angle + 90 (see getProjectileOrigin).
                 const velocity = this.scene.physics.velocityFromAngle(
-                    this.angle - 90,
+                    intent.drive > 0 ? this.angle + 90 : this.angle - 90,
                     this.speed,
                 );
                 this.setVelocity(velocity.x, velocity.y);
             }
-            if (this.controls.W.isDown || this.controls.UP.isDown) {
-                const velocity = this.scene.physics.velocityFromAngle(
-                    this.angle - 90 + 180,
-                    this.speed,
-                );
-                this.setVelocity(velocity.x, velocity.y);
-            }
-            this.maybeSendTankMove();
+            // CPU tanks only exist in solo rooms: nobody else needs their pose.
+            if (this.control === 'keyboard') this.maybeSendTankMove();
 
-            if (Input.Keyboard.JustDown(this.controls.SPACE)) {
+            if (intent.fire) {
                 this.fire();
             }
         } else {
@@ -207,6 +230,37 @@ export class Tank extends Physics.Arcade.Sprite {
         this.sparkShot.depth = GAME_CONFIG.depth.spark;
     }
 
+    private readIntent(): TankIntent {
+        if (this.control === 'ai') return this.brain?.think(this) ?? IDLE;
+
+        const c = this.controls;
+        if (!c) return IDLE;
+        const left = c.A.isDown || c.LEFT.isDown;
+        const right = c.D.isDown || c.RIGHT.isDown;
+        const forward = c.W.isDown || c.UP.isDown;
+        const reverse = c.S.isDown || c.DOWN.isDown;
+        return {
+            // Opposite keys held together: left and reverse used to be
+            // applied first and then overridden, so right/forward win.
+            turn: left && right ? 0 : right ? 1 : left ? -1 : 0,
+            drive: forward ? 1 : reverse ? -1 : 0,
+            fire: Input.Keyboard.JustDown(c.SPACE),
+        };
+    }
+
+    setBrain(brain: TankBrain | undefined) {
+        this.brain?.destroy?.();
+        this.brain = brain;
+    }
+
+    getControl(): TankControl {
+        return this.control;
+    }
+
+    getCanFire(): boolean {
+        return this.ammoGauge.getCanFire();
+    }
+
     setSlow(value: boolean) {
         this.isSlow = value;
     }
@@ -215,12 +269,12 @@ export class Tank extends Physics.Arcade.Sprite {
         if (!this.ammoGauge.getCanFire()) {
             this.scene.events.emit(GameEvent.ProjectileFireFail, {
                 roomId: sessionConfig.roomId,
-                color: sessionConfig.localColor,
+                color: this.color,
             });
             return;
         }
         this.spawnProjectile(payload);
-        if (this.isLocal) this.ammoGauge.consumeGauge();
+        if (this.getIsLocal()) this.ammoGauge.consumeGauge();
     }
 
     spawnProjectile(payload?: ProjectilePayload) {
@@ -247,7 +301,7 @@ export class Tank extends Physics.Arcade.Sprite {
         );
         this.projectile.depth = GAME_CONFIG.depth.projectile;
 
-        if (this.isLocal)
+        if (this.getIsLocal())
             this.scene.events.emit(GameEvent.ProjectileFire, {
                 roomId: sessionConfig.roomId,
                 ownerId: this.color,
@@ -288,7 +342,8 @@ export class Tank extends Physics.Arcade.Sprite {
         return this.color;
     }
 
+    /** True when this client simulates the tank (human or CPU). */
     getIsLocal(): boolean {
-        return this.isLocal;
+        return this.control !== 'remote';
     }
 }

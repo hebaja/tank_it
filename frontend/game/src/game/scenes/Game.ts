@@ -1,5 +1,5 @@
 import { Scene, Scenes, Tilemaps } from 'phaser';
-import { Tank } from '../objects/Tank';
+import { Tank, TankControl } from '../objects/Tank';
 import { Projectile } from '../objects/Projectile';
 import { ExplosionManager } from '../managers/ExplosionManager';
 import { Barrel } from '../objects/Barrel';
@@ -307,7 +307,8 @@ export class Game extends Scene {
                 const owner = proj.getOwner();
                 if (owner === tank) return;
 
-                const isVictim = tank.getColor() == sessionConfig.localColor;
+                // Simulated here: the human's own tank.
+                const isVictim = tank.getIsLocal();
                 const isKiller = owner?.getIsLocal() ?? false;
 
                 if (tank.active && (isVictim || isKiller)) {
@@ -340,8 +341,8 @@ export class Game extends Scene {
                 });
                 this.events.emit(GameEvent.ProjectileHitProjectile);
                 if (
-                    projA.getColor() === sessionConfig.localColor ||
-                    projB.getColor() === sessionConfig.localColor
+                    projA.getOwner()?.getIsLocal() ||
+                    projB.getOwner()?.getIsLocal()
                 )
                     this.events.emit(GameEvent.ProjectilesCollide, {
                         projectileA: this.fillProjectilePayload(projA),
@@ -449,10 +450,7 @@ export class Game extends Scene {
                             y: tank.y,
                             type: GameEvent.Explosion,
                         });
-                        if (
-                            tank.active &&
-                            tank.getColor() == sessionConfig.localColor
-                        ) {
+                        if (tank.active && tank.getIsLocal()) {
                             this.events.emit(GameEvent.TankDestroy, {
                                 roomId: sessionConfig.roomId,
                                 championshipId: this.championshipId,
@@ -571,10 +569,7 @@ export class Game extends Scene {
             );
 
         for (const player of playersByColor.values())
-            this.ensureTank(
-                player.color as Color,
-                player.color === sessionConfig.localColor,
-            );
+            this.ensureTank(player.color as Color);
 
         if (this.map) {
             this.createBarrels(this.map);
@@ -594,14 +589,19 @@ export class Game extends Scene {
     private handlePlayerJoined = (payload: PlayerJoinedPayload) => {
         const color = payload.color as Color;
         if (!this.isActive(color)) return;
-        this.ensureTank(color, false);
+        this.ensureTank(color);
     };
 
     private isActive(color: Color): boolean {
         return this.activeColors === null || this.activeColors.has(color);
     }
 
-    private ensureTank(color: Color, isLocal: boolean): Tank | undefined {
+    private controlFor(color: Color): TankControl {
+        if (color === sessionConfig.localColor) return 'keyboard';
+        return 'remote';
+    }
+
+    private ensureTank(color: Color): Tank | undefined {
         const existing = this.tankRoster.get(color);
 
         if (existing) return existing;
@@ -619,7 +619,7 @@ export class Game extends Scene {
             color,
             this.tankGroup,
             this.projectileGroup,
-            isLocal,
+            this.controlFor(color),
         );
         this.tankRoster.set(color, tank);
 
@@ -678,7 +678,7 @@ export class Game extends Scene {
         for (const player of playersByColor.values()) {
             const color = player.color as Color;
             if (!this.isActive(color)) continue;
-            this.ensureTank(color, color === sessionConfig.localColor);
+            this.ensureTank(color);
         }
     };
 
