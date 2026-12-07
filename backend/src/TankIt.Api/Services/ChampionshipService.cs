@@ -387,6 +387,10 @@ public sealed class ChampionshipService(
                 return AddParticipantResult.AlreadySeated;
             }
 
+            // CPU rooms are solo: only the player who created the bots may join.
+            if (championship.Participants.Any(p => p.IsAi))
+                return AddParticipantResult.CpuRoom;
+
             if (started)
                 return AddParticipantResult.MatchStarted;
 

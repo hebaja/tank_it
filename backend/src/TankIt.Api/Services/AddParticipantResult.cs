@@ -10,4 +10,5 @@ public enum AddParticipantResult
     RoomFull,
     ColorTaken,
     InvalidTransfer,
+    CpuRoom,
 }
