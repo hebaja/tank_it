@@ -24,7 +24,6 @@ import { RegisterScreen } from './screens/RegisterScreen';
 import { LandingScreen } from './screens/LandingScreen';
 import { TopBar } from './components/TopBar';
 import { LobbyScreen } from './screens/LobbyScreen';
-import { LocalPlayScreen } from './screens/LocalPlayScreen';
 import { TermsProvider } from './terms/TermsContext';
 import theme from './theme';
 
@@ -87,8 +86,8 @@ function AuthScreen() {
 
 const TITLES: Record<string, string> = {
     '/lobby': 'Tank It! — Lobby',
-    '/login': 'Tank It! — Sign in',
     '/local': 'Tank It! — Local play',
+    '/login': 'Tank It! — Sign in',
 };
 
 interface AppLayoutProps {
@@ -120,8 +119,11 @@ function AppLayout(props: AppLayoutProps) {
     );
 }
 
-/** Lobby route: a direct visit gets a guest session just like Online Play. */
-function LobbyRoute() {
+/**
+ * Lobby route: a direct visit gets a guest session just like Online Play.
+ * `local` is the solo game against CPU tanks (/local).
+ */
+function LobbyRoute({ local = false }: { local?: boolean }) {
     const { ensureSession } = useAuth();
 
     useEffect(() => {
@@ -132,21 +134,13 @@ function LobbyRoute() {
     return (
         <Container maxWidth="sm" sx={{ py: { xs: 3, sm: 5 } }}>
             <Stack spacing={3}>
-                <LobbyScreen />
+                <LobbyScreen local={local} />
                 <LinkedAccounts />
             </Stack>
         </Container>
     );
 }
 
-/** Local play route: CPU tanks, no session needed. */
-function LocalPlayRoute() {
-    return (
-        <Container maxWidth="sm" sx={{ py: { xs: 3, sm: 5 } }}>
-            <LocalPlayScreen />
-        </Container>
-    );
-}
 
 function AppRoutes() {
     const { status, logout, notice, ensureSession } = useAuth();
@@ -162,7 +156,8 @@ function AppRoutes() {
 
     useEffect(() => {
         document.title =
-            pathname === '/lobby' && status === 'anonymous'
+            (pathname === '/lobby' || pathname === '/local') &&
+            status === 'anonymous'
                 ? 'Tank It!'
                 : (TITLES[pathname] ?? 'Tank It!');
     }, [pathname, status]);
@@ -187,6 +182,8 @@ function AppRoutes() {
     };
 
     const handleLocalPlay = () => {
+        // Solo game against CPU tanks; needs a (guest) session too.
+        ensureSession().catch(() => {});
         navigate('/local');
     };
 
@@ -233,7 +230,7 @@ function AppRoutes() {
                 />
                 {/* Online play is open without a session. */}
                 <Route path="/lobby" element={<LobbyRoute />} />
-                <Route path="/local" element={<LocalPlayRoute />} />
+                <Route path="/local" element={<LobbyRoute local />} />
             </Route>
             {/* Boot already rewrote the URL with history.replaceState, which
                 the router does not observe; sync it back to home. */}
