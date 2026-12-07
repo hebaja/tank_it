@@ -38,6 +38,8 @@ export interface RoomJoinedPayload {
     destroyedBlockTiles?: { tileX: number; tileY: number }[];
     destroyedBarrelIndices?: number[];
     tankScore?: TankScoreInfo[];
+    /** CPU seats in this room; this client simulates their tanks. */
+    aiColors?: Color[];
 }
 
 export interface MatchTankStatePayload {
@@ -111,6 +113,8 @@ export interface MatchStartedPayload {
     players: PlayerInfo[];
     tankScore: TankScoreInfo[];
     activeColors: Color[];
+    /** Active colors driven by the CPU; this client simulates their tanks. */
+    aiColors?: Color[];
     randomBarrelPositions: Position[];
 }
 
