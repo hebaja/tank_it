@@ -44,7 +44,7 @@ export class DeathWallManager {
             scene.events.emit(GameEvent.Explosion, {
                 x: proj.x,
                 y: proj.y,
-                type: 'explosion',
+                type: GameEvent.Explosion,
             });
             this.onProjectileDestroyed(proj);
         });
