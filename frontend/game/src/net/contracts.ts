@@ -32,6 +32,8 @@ export interface RoomJoinedPayload {
     randomBarrelPositions: Position[];
     championshipId: string;
     mode: GameMode;
+    /** CPU seats in this room; this client simulates their tanks. */
+    aiColors?: Color[];
 }
 
 export interface PlayerJoinedPayload {
@@ -69,6 +71,8 @@ export interface MatchStartedPayload {
     players: PlayerInfo[];
     /** Colors playing this match; excludes players eliminated by a tie-break. */
     activeColors: Color[];
+    /** Active colors driven by the CPU; this client simulates their tanks. */
+    aiColors?: Color[];
     randomBarrelPositions: Position[];
 }
 

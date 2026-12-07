@@ -1,5 +1,7 @@
 import { Scene, Scenes, Tilemaps } from 'phaser';
 import { Tank, TankControl } from '../objects/Tank';
+import { AiController } from '../ai/AiController';
+import { SceneAiWorld } from '../ai/SceneAiWorld';
 import { Projectile } from '../objects/Projectile';
 import { ExplosionManager } from '../managers/ExplosionManager';
 import { Barrel } from '../objects/Barrel';
@@ -54,6 +56,9 @@ export class Game extends Scene {
     private musicTrack: MusicTrack;
     private championshipId: string;
     private activeColors: Set<Color> | null = null;
+    /** CPU seats in this room, simulated by this client. */
+    private aiColors: Set<Color> = new Set();
+    private aiWorld: SceneAiWorld;
 
     constructor() {
         super('Game');
@@ -89,6 +94,17 @@ export class Game extends Scene {
         this.createGroups();
         this.collectSpawnPoints(tanksSpawnLayer);
         this.createManagers();
+        this.aiWorld = new SceneAiWorld({
+            scene: this,
+            map: this.map,
+            blocksLayer: this.blocksLayer,
+            blocksHardLayer: this.blocksHardLayer,
+            tankGroup: this.tankGroup,
+            projectileGroup: this.projectileGroup,
+            barrelGroup: this.barrelGroup,
+            speedSystem: this.speedSystem,
+            deathWall: () => this.deathWallManager,
+        });
         this.createCollisions();
         this.registerSceneEvents();
 
@@ -307,7 +323,7 @@ export class Game extends Scene {
                 const owner = proj.getOwner();
                 if (owner === tank) return;
 
-                // Simulated here: the human's own tank.
+                // Simulated here: the human's own tank or a CPU tank.
                 const isVictim = tank.getIsLocal();
                 const isKiller = owner?.getIsLocal() ?? false;
 
@@ -568,8 +584,12 @@ export class Game extends Scene {
                 `[RoomJoined] Duplicate player colors in room ${payload.roomId}; spawning one tank per color`,
             );
 
+        this.aiColors = new Set(payload.aiColors ?? []);
+
         for (const player of playersByColor.values())
             this.ensureTank(player.color as Color);
+        for (const color of this.aiColors)
+            if (this.isActive(color)) this.ensureTank(color);
 
         if (this.map) {
             this.createBarrels(this.map);
@@ -598,6 +618,7 @@ export class Game extends Scene {
 
     private controlFor(color: Color): TankControl {
         if (color === sessionConfig.localColor) return 'keyboard';
+        if (this.aiColors.has(color)) return 'ai';
         return 'remote';
     }
 
@@ -621,6 +642,8 @@ export class Game extends Scene {
             this.projectileGroup,
             this.controlFor(color),
         );
+        if (tank.getControl() === 'ai')
+            tank.setBrain(new AiController(this.aiWorld));
         this.tankRoster.set(color, tank);
 
         return tank;
@@ -648,6 +671,7 @@ export class Game extends Scene {
             payload.activeColors && payload.activeColors.length > 0
                 ? new Set(payload.activeColors)
                 : null;
+        if (payload.aiColors) this.aiColors = new Set(payload.aiColors);
 
         for (let row = 0; row < this.blocksInitialState.length; row++) {
             for (
@@ -680,6 +704,8 @@ export class Game extends Scene {
             if (!this.isActive(color)) continue;
             this.ensureTank(color);
         }
+        for (const color of this.aiColors)
+            if (this.isActive(color)) this.ensureTank(color);
     };
 
     private handleDeathWallStep = (p: DeathWallStepPayload) =>
