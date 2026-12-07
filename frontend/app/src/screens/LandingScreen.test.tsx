@@ -56,16 +56,25 @@ describe('LandingScreen', () => {
         ).toBeInTheDocument();
     });
 
-    it('opens the rendered Terms & Conditions from the landing page', async () => {
+    it('opens the local play screen from Local Play', async () => {
         const app = await renderApp();
         await openLanding(app);
 
         await app.user.click(
             app.screen.getByRole('button', { name: 'Local Play' }),
         );
+
         expect(
-            app.screen.getByRole('heading', { name: 'Tank It!' }),
+            await app.screen.findByRole('heading', { name: 'Local play' }),
         ).toBeInTheDocument();
+        expect(
+            app.screen.getByRole('button', { name: 'Play' }),
+        ).toBeInTheDocument();
+    });
+
+    it('opens the rendered Terms & Conditions from the landing page', async () => {
+        const app = await renderApp();
+        await openLanding(app);
 
         await app.user.click(
             app.screen.getByRole('button', { name: 'Terms & Conditions' }),

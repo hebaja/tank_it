@@ -57,6 +57,11 @@ function labelForMode(mode: GameMode): string {
     return GAME_MODES.find((m) => m.value === mode)?.label ?? mode;
 }
 
+/** CPU rooms are private: each solo game gets its own room. */
+function newCpuRoomId(): string {
+    return `cpu-${crypto.randomUUID().slice(0, 8)}`;
+}
+
 function readQuery() {
     const params = new URLSearchParams(window.location.search);
     const colorParam = params.get('color');
@@ -91,8 +96,16 @@ function onePerColor(
     return [...byColor.values()];
 }
 
+interface LobbyScreenProps {
+    /**
+     * Local play: the player only picks a color; a private room with 3 CPU
+     * tanks is created and the match starts right away.
+     */
+    local?: boolean;
+}
+
 /** Pre-join form + room box — the lobby flow previously in src/main.ts. */
-export function LobbyScreen() {
+export function LobbyScreen({ local = false }: LobbyScreenProps) {
     const { getAccessToken } = useAuth();
     const getAccessTokenRef = useRef(getAccessToken);
     getAccessTokenRef.current = getAccessToken;
@@ -212,7 +225,9 @@ export function LobbyScreen() {
 
     async function joinRoom() {
         setError(null);
-        const requestedRoom = roomId.trim() || 'local-dev-room';
+        const requestedRoom = local
+            ? newCpuRoomId()
+            : roomId.trim() || 'local-dev-room';
         const requestedColor = color;
         const requestedMode = mode;
         setJoining(true);
@@ -238,6 +253,9 @@ export function LobbyScreen() {
             const activeMode: GameMode = status.mode ?? requestedMode;
             const activeChampionshipId = status.championshipId ?? '';
 
+            hubRef.current = conn;
+            if (local) await conn.addAiOpponents(status.roomId);
+
             conn.onPlayerJoined(onJoined.current);
             conn.onPlayerLeft(onLeft.current);
             conn.onMatchStarted(onStarted.current);
@@ -249,18 +267,28 @@ export function LobbyScreen() {
                 mode: activeMode,
             };
 
-            hubRef.current = conn;
             setMyConnectionId(mine);
             setPlayers(onePerColor(status.players ?? [], mine));
             setCurrentRoom(status.roomId);
             setChampionshipId(activeChampionshipId);
+            // stateRef is re-synced from state on every render; keep the room
+            // the server actually put us in (CPU rooms get a generated id).
+            setRoomId(status.roomId);
             setMode(activeMode);
             setJoined(true);
+
+            // Local play skips the waiting room: MatchStarted redirects.
+            if (local)
+                await conn.startMatch(status.roomId, activeChampionshipId);
         } catch (err) {
             setError(
                 `Failed to join: ${err instanceof Error ? err.message : String(err)}`,
             );
+            setJoined(false);
             if (hubRef.current) {
+                // Joined but could not set up the CPU match: don't leave a
+                // seat behind.
+                await hubRef.current.leaveRoom(requestedRoom).catch(() => {});
                 await hubRef.current.stop().catch(() => {});
                 hubRef.current = null;
             }
@@ -305,6 +333,95 @@ export function LobbyScreen() {
         )
             .catch(() => setError('Failed to start game'))
             .finally(() => setStarting(false));
+    }
+
+    if (local) {
+        const busy = joining || joined;
+        return (
+            <Stack spacing={2.5}>
+                <Stack spacing={0.5} sx={{ textAlign: 'center' }}>
+                    <Typography variant="h4" sx={{ fontWeight: 800 }}>
+                        Local play
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary">
+                        Pick your tank color and mode. Three CPU tanks join you.
+                    </Typography>
+                </Stack>
+
+                {error && <Alert severity="error">{error}</Alert>}
+
+                <Card variant="outlined">
+                    <CardContent>
+                        <Stack spacing={2.5}>
+                            <TextField
+                                id="color"
+                                select
+                                label="Tank color"
+                                value={color}
+                                onChange={(e) => setColor(e.target.value)}
+                                disabled={busy}
+                                fullWidth
+                            >
+                                {TANK_COLORS.map((c) => (
+                                    <MenuItem key={c.value} value={c.value}>
+                                        <Box
+                                            component="span"
+                                            sx={{
+                                                display: 'inline-block',
+                                                width: 14,
+                                                height: 14,
+                                                borderRadius: '3px',
+                                                border: '1px solid',
+                                                borderColor: 'divider',
+                                                bgcolor: c.hex,
+                                                mr: 1.5,
+                                                verticalAlign: 'middle',
+                                            }}
+                                        />
+                                        {c.label}
+                                    </MenuItem>
+                                ))}
+                            </TextField>
+                            <TextField
+                                id="mode"
+                                select
+                                label="Game mode"
+                                value={mode}
+                                onChange={(e) =>
+                                    setMode(e.target.value as GameMode)
+                                }
+                                disabled={busy}
+                                fullWidth
+                            >
+                                {GAME_MODES.map((m) => (
+                                    <MenuItem key={m.value} value={m.value}>
+                                        {m.label}
+                                    </MenuItem>
+                                ))}
+                            </TextField>
+                            <Button
+                                variant="contained"
+                                size="large"
+                                startIcon={
+                                    busy ? (
+                                        <CircularProgress
+                                            size={16}
+                                            color="inherit"
+                                        />
+                                    ) : (
+                                        <PlayArrowIcon />
+                                    )
+                                }
+                                onClick={() => void joinRoom()}
+                                disabled={busy}
+                            >
+                                {busy ? 'Starting…' : 'Play'}
+                            </Button>
+                        </Stack>
+                    </CardContent>
+                </Card>
+            </Stack>
+        );
     }
 
     return (

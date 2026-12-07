@@ -51,6 +51,11 @@ export class LobbyHubConnection {
         );
     }
 
+    /** Fills the free colors of a solo room with CPU tanks; returns them. */
+    async addAiOpponents(roomId: string): Promise<string[]> {
+        return await this.conn.invoke<string[]>('AddAiOpponents', roomId);
+    }
+
     async leaveRoom(roomId: string, champId?: string): Promise<void> {
         await this.conn.invoke('LeaveRoom', roomId, champId ?? '');
     }

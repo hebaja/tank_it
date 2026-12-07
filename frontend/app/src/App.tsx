@@ -15,7 +15,7 @@ import { TermsProvider } from './terms/TermsContext';
 import theme from './theme';
 
 type AuthView = 'login' | 'register';
-type AppView = 'landing' | 'auth' | 'lobby';
+type AppView = 'landing' | 'auth' | 'lobby' | 'local';
 
 function FullPage({ label }: { label: string }) {
     return (
@@ -136,9 +136,11 @@ function Routes() {
         document.title =
             view === 'lobby' && status !== 'anonymous'
                 ? 'Tank It! — Lobby'
-                : view === 'auth'
-                  ? 'Tank It! — Sign in'
-                  : 'Tank It!';
+                : view === 'local' && status !== 'anonymous'
+                  ? 'Tank It! — Local play'
+                  : view === 'auth'
+                    ? 'Tank It! — Sign in'
+                    : 'Tank It!';
     }, [view, status]);
 
     const handleLoginLogout = () => {
@@ -167,6 +169,7 @@ function Routes() {
         );
     }
     if (view === 'lobby') return <AppShell />;
+    if (view === 'local') return <AppShell local />;
     if (view === 'auth') {
         return (
             <AuthScreen
@@ -180,7 +183,9 @@ function Routes() {
         <LandingScreen
             onLoginLogout={handleLoginLogout}
             onLocalPlay={() => {
-                // Local play is not implemented yet.
+                // Solo game against CPU tanks; needs a (guest) session too.
+                ensureSession().catch(() => {});
+                setView('local');
             }}
             onOnlinePlay={handleOnlinePlay}
         />

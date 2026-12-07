@@ -12,8 +12,13 @@ import { useAuth } from '../auth/AuthContext';
 import { LinkedAccounts } from '../auth/LinkedAccounts';
 import { LobbyScreen } from './LobbyScreen';
 
+interface AppShellProps {
+    /** Local play against CPU tanks instead of the online lobby. */
+    local?: boolean;
+}
+
 /** Authenticated app shell: brand bar with the signed-in user + the lobby. */
-export function AppShell() {
+export function AppShell({ local = false }: AppShellProps) {
     const { session, status, logout } = useAuth();
     const username = session?.username ?? 'Guest';
     const initial = username.charAt(0).toUpperCase() || '?';
@@ -129,7 +134,7 @@ export function AppShell() {
 
             <Container maxWidth="sm" sx={{ py: { xs: 3, sm: 5 } }}>
                 <Stack spacing={3}>
-                    <LobbyScreen />
+                    <LobbyScreen local={local} />
                     <LinkedAccounts />
                 </Stack>
             </Container>

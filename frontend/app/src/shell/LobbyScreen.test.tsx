@@ -12,6 +12,9 @@ const fakeHub = vi.hoisted(() => {
         joinError: null as Error | null,
         startMatchError: null as Error | null,
         players: null as FakePlayer[] | null,
+        addAiError: null as Error | null,
+        /** Echo MatchStarted on startMatch, like the server does. */
+        emitMatchStarted: false,
     };
     const instances: FakeHub[] = [];
 
@@ -22,6 +25,7 @@ const fakeHub = vi.hoisted(() => {
         joins: { roomId: string; color: string; mode: string }[] = [];
         leaves: { roomId: string; champId: string }[] = [];
         starts: { roomId: string; champId: string }[] = [];
+        aiRequests: string[] = [];
         offEvents: string[] = [];
         handlers = new Map<string, Set<(payload: unknown) => void>>();
 
@@ -52,6 +56,12 @@ const fakeHub = vi.hoisted(() => {
             };
         }
 
+        async addAiOpponents(roomId: string): Promise<string[]> {
+            this.aiRequests.push(roomId);
+            if (config.addAiError) throw config.addAiError;
+            return ['green', 'red', 'dark'];
+        }
+
         async leaveRoom(roomId: string, champId: string): Promise<void> {
             this.leaves.push({ roomId, champId: champId ?? '' });
         }
@@ -59,6 +69,8 @@ const fakeHub = vi.hoisted(() => {
         async startMatch(roomId: string, champId: string): Promise<void> {
             this.starts.push({ roomId, champId: champId ?? '' });
             if (config.startMatchError) throw config.startMatchError;
+            if (config.emitMatchStarted)
+                this.emit('MatchStarted', { roomId, mode: 'single' });
         }
 
         on(event: string, handler: (payload: unknown) => void): void {
@@ -108,6 +120,10 @@ const fakeHub = vi.hoisted(() => {
 vi.mock('../net/LobbyHubConnection', () => ({
     LobbyHubConnection: fakeHub.FakeHub,
 }));
+vi.mock('../auth/api', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../auth/api')>()),
+    createGameTicket: vi.fn(async () => 'ticket-1'),
+}));
 
 function hub(): (typeof fakeHub)['instances'][number] {
     return fakeHub.instances[fakeHub.instances.length - 1];
@@ -125,6 +141,98 @@ describe('LobbyScreen', () => {
         fakeHub.config.joinError = null;
         fakeHub.config.startMatchError = null;
         fakeHub.config.players = null;
+        fakeHub.config.addAiError = null;
+        fakeHub.config.emitMatchStarted = false;
+    });
+
+    it('local play starts a CPU match from a color and mode pick', async () => {
+        fakeHub.config.emitMatchStarted = true;
+        const app = await renderApp();
+        await app.user.click(
+            app.screen.getByRole('button', { name: 'Local Play' }),
+        );
+        await app.screen.findByRole('heading', { name: 'Local play' });
+        // No room to type: it is private.
+        expect(app.screen.queryByLabelText(/^Room ID/)).toBeNull();
+
+        await app.user.click(
+            app.screen.getByRole('combobox', { name: 'Tank color' }),
+        );
+        await app.user.click(
+            await app.screen.findByRole('option', { name: 'Red' }),
+        );
+        await app.user.click(
+            app.screen.getByRole('combobox', { name: 'Game mode' }),
+        );
+        await app.user.click(
+            await app.screen.findByRole('option', { name: 'Championship' }),
+        );
+
+        const original = window.location;
+        const fakeLocation = { ...original, href: '' };
+        Object.defineProperty(window, 'location', {
+            configurable: true,
+            value: fakeLocation,
+        });
+        try {
+            await app.user.click(
+                app.screen.getByRole('button', { name: 'Play' }),
+            );
+            await vi.waitFor(() => expect(fakeLocation.href).not.toBe(''));
+
+            const [join] = hub().joins;
+            expect(join.roomId).toMatch(/^cpu-/);
+            expect(join).toMatchObject({
+                color: 'red',
+                mode: 'championship',
+            });
+            expect(hub().aiRequests).toEqual([join.roomId]);
+            expect(hub().starts).toEqual([
+                { roomId: join.roomId, champId: 'champ-1' },
+            ]);
+
+            // The game must open the CPU room with the picked color.
+            const url = new URL(fakeLocation.href);
+            expect(url.searchParams.get('roomId')).toBe(join.roomId);
+            expect(url.searchParams.get('color')).toBe('red');
+            expect(url.searchParams.get('mode')).toBe('championship');
+            expect(url.searchParams.get('champId')).toBe('champ-1');
+        } finally {
+            Object.defineProperty(window, 'location', {
+                configurable: true,
+                value: original,
+            });
+        }
+    });
+
+    it('local play leaves the room when the CPU tanks cannot be added', async () => {
+        fakeHub.config.addAiError = new Error('nope');
+        const app = await renderApp();
+        await app.user.click(
+            app.screen.getByRole('button', { name: 'Local Play' }),
+        );
+        await app.screen.findByRole('heading', { name: 'Local play' });
+
+        await app.user.click(app.screen.getByRole('button', { name: 'Play' }));
+
+        expect(
+            await app.screen.findByText('Failed to join: nope'),
+        ).toBeInTheDocument();
+        expect(hub().leaves).toHaveLength(1);
+        expect(hub().stopCalls).toBe(1);
+        expect(hub().starts).toEqual([]);
+        expect(app.screen.getByRole('button', { name: 'Play' })).toBeEnabled();
+    });
+
+    it('online lobby has no CPU option', async () => {
+        const app = await renderApp();
+        await app.user.click(
+            app.screen.getByRole('button', { name: 'Online Play' }),
+        );
+        await joinDefaultRoom(app);
+
+        expect(hub().aiRequests).toEqual([]);
+        expect(app.screen.queryByRole('checkbox')).toBeNull();
     });
 
     it('joins the default room and marks me in the player list', async () => {
