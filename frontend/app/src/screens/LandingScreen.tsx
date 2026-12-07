@@ -139,17 +139,19 @@ export function LandingScreen({
                     }}
                 >
                     <Button
-                        variant="outlined"
+                        variant="contained"
                         size="large"
                         onClick={onLoginLogout}
+                        color="primary"
                         fullWidth
                     >
                         {authenticated ? 'Logout' : 'Login'}
                     </Button>
                     <Button
-                        variant="outlined"
+                        variant="contained"
                         size="large"
                         onClick={onLocalPlay}
+                        color="info"
                         fullWidth
                     >
                         Local Play
@@ -158,6 +160,7 @@ export function LandingScreen({
                         variant="contained"
                         size="large"
                         onClick={onOnlinePlay}
+                        color="warning"
                         fullWidth
                     >
                         Online Play
