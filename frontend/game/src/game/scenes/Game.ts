@@ -583,7 +583,9 @@ export class Game extends Scene {
                     this,
                     this.map,
                     this.tankGroup,
+                    this.projectileGroup,
                     payload.deathWallStep,
+                    (proj) => this.destroyProjectile(proj),
                 );
             } else {
                 this.deathWallManager.reset(payload.deathWallStep);
@@ -722,6 +724,13 @@ export class Game extends Scene {
             .find((c) => (c as Projectile).getId() === payload.projectileId) as
             Projectile | undefined;
         if (!proj) return;
+        const { x, y } = payload.origin;
+        if (this.deathWallManager?.isWallNear(x, y))
+            this.events.emit(GameEvent.Explosion, {
+                x,
+                y,
+                type: GameEvent.Explosion,
+            });
         proj.destroy();
     };
 

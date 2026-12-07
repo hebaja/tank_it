@@ -78,7 +78,9 @@ function createManager(initialStep = -1) {
         scene,
         map as unknown as Tilemaps.Tilemap,
         {} as never,
+        {} as never,
         initialStep,
+        vi.fn(),
     );
 
     return { manager, events, tiles, tweenConfigs, tweens };
