@@ -353,22 +353,7 @@ public sealed class MatchSettlementService(
             }
         }
 
-        var tanksScore = match.Participants
-            .Select(p => new TankScoreInfo
-            {
-                Label = p.TankColor,
-                User = p.IsAi ? "AI" : p.Username ?? p.User?.Username ?? "player",
-                UserId = p.UserId,
-                Color = p.TankColor,
-                Score = isChampionship
-                    ? championship.Participants
-                        .FirstOrDefault(pa => pa.TankColor == p.TankColor)?.Points
-                    : p.Points,
-                Placement = p.Placement,
-                IsMatchWinner = p.IsMatchWinner,
-                IsChampionshipWinner =
-                    isChampionship && championship.WinnerColor == p.TankColor
-            }).ToArray();
+        var tanksScore = BuildTanksScore(championship, match, isChampionship);
 
         return new ChampionshipMatchInfoDto
         {
@@ -385,6 +370,68 @@ public sealed class MatchSettlementService(
             TanksScore = tanksScore
         };
     }
+
+    // In championship mode the score panel lists the whole roster, so players
+    // eliminated by a FT tie (absent from tie-break matches) keep their row.
+    private static TankScoreInfo[] BuildTanksScore(
+        Championship championship,
+        Match match,
+        bool isChampionship)
+    {
+        if (!isChampionship)
+        {
+            return [.. match.Participants.Select(p => new TankScoreInfo
+            {
+                Label = p.TankColor,
+                User = DisplayName(p.IsAi, p.Username, p.User),
+                UserId = p.UserId,
+                Color = p.TankColor,
+                Score = p.Points,
+                Placement = p.Placement,
+                IsMatchWinner = p.IsMatchWinner,
+                IsChampionshipWinner = false
+            })];
+        }
+
+        var roster = championship.Participants.Select(cp =>
+        {
+            var mp = match.Participants
+                .FirstOrDefault(p => p.TankColor == cp.TankColor);
+
+            return new TankScoreInfo
+            {
+                Label = cp.TankColor,
+                User = DisplayName(cp.IsAi, cp.Username, cp.User),
+                UserId = cp.UserId,
+                Color = cp.TankColor,
+                Score = cp.Points,
+                Placement = mp?.Placement,
+                IsMatchWinner = mp?.IsMatchWinner ?? false,
+                IsChampionshipWinner = championship.WinnerColor == cp.TankColor
+            };
+        });
+
+        // A player who left mid-match is gone from the championship roster but
+        // still part of the match.
+        var departed = match.Participants
+            .Where(p => championship.Participants.All(cp => cp.TankColor != p.TankColor))
+            .Select(p => new TankScoreInfo
+            {
+                Label = p.TankColor,
+                User = DisplayName(p.IsAi, p.Username, p.User),
+                UserId = p.UserId,
+                Color = p.TankColor,
+                Score = null,
+                Placement = p.Placement,
+                IsMatchWinner = p.IsMatchWinner,
+                IsChampionshipWinner = false
+            });
+
+        return [.. roster, .. departed];
+    }
+
+    private static string DisplayName(bool isAi, string? username, User? user) =>
+        isAi ? "AI" : username ?? user?.Username ?? "player";
 
     private void ApplyDeathScores(Match match, IReadOnlyList<MatchDeathRecord> deaths)
     {

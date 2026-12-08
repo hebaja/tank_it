@@ -248,12 +248,15 @@ export class Overlay extends Scene {
         x: number,
         y: number,
         score: number,
-        _isMatchWinner: boolean,
+        isMatchWinner: boolean,
         isChampionshipWinner: boolean,
     ) {
         const tokens = [];
         const tankLabel = this.createTankLabel(tankText, color);
         const userLabel = this.createUserLabel(userText);
+        const showCrown = this.matchInfo.isChampionship
+            ? isChampionshipWinner
+            : isMatchWinner;
         let extra = 0;
 
         if (score > this.matchInfo.ft) {
@@ -286,7 +289,7 @@ export class Overlay extends Scene {
             tankLabel.height - userLabel.height,
         );
         const labelContainer = this.add.container(0, 0, [tankLabel, userLabel]);
-        if (isChampionshipWinner)
+        if (showCrown)
             labelContainer.add(
                 this.add
                     .sprite(

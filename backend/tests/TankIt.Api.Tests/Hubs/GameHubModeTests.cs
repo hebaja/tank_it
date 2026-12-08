@@ -129,4 +129,54 @@ public sealed class GameHubModeTests
 
         fixture.DeathWall.Stop(RoomId);
     }
+
+    [Fact]
+    public async Task TankDestroy_ChampionshipTieBreak_ReportsEliminatedPlayersScore()
+    {
+        var fixture = new HubFixture();
+        var joined = await fixture.Hub.JoinRoom(RoomId, "blue", "championship");
+        await fixture.CreateHub(OtherConnectionId).JoinRoom(RoomId, "green", "championship");
+        await fixture.CreateHub("connection-c").JoinRoom(RoomId, "red", "championship");
+
+        var championshipId = joined.ChampionshipId!.Value;
+        var championship = await fixture.Championships.GetAsync(championshipId);
+        Assert.NotNull(championship);
+
+        // Blue and green tied at FT (7 for three players); red is out of the tie-break.
+        championship!.Participants.Single(p => p.TankColor == "blue").Points = 7;
+        championship.Participants.Single(p => p.TankColor == "green").Points = 7;
+        var red = championship.Participants.Single(p => p.TankColor == "red");
+        red.Points = 4;
+        red.IsEliminatedFromChampionship = true;
+
+        await fixture.Hub.StartMatch(RoomId, championshipId.ToString());
+        var started = Assert.Single(fixture.Captured.MatchStarts);
+        Assert.Equal(["blue", "green"], started.ActiveColors);
+
+        await fixture.Hub.TankDestroy(new TankDestroyRequest
+        {
+            RoomId = RoomId,
+            ChampionshipId = championshipId.ToString(),
+            Color = "blue",
+        });
+
+        var ended = Assert.Single(fixture.Captured.MatchEnds);
+        Assert.Equal(
+            ["blue", "green", "red"],
+            ended.TanksScore.Select(s => s.Color).ToArray());
+
+        var redScore = ended.TanksScore.Single(s => s.Color == "red");
+        Assert.Equal((short?)4, redScore.Score);
+        Assert.Null(redScore.Placement);
+        Assert.False(redScore.IsMatchWinner);
+        Assert.False(redScore.IsChampionshipWinner);
+        Assert.Equal("user_connection-c", redScore.User);
+
+        var greenScore = ended.TanksScore.Single(s => s.Color == "green");
+        Assert.True(greenScore.IsMatchWinner);
+        Assert.True(greenScore.IsChampionshipWinner);
+        Assert.Equal((short?)8, greenScore.Score);
+
+        fixture.DeathWall.Stop(RoomId);
+    }
 }
