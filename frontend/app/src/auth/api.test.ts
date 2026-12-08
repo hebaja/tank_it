@@ -6,6 +6,7 @@ import {
     oauthStartUrl,
     refresh,
     register,
+    resolveApiBase,
 } from './api';
 import {
     fetchUrls,
@@ -40,6 +41,24 @@ describe('API_BASE', () => {
         expect(fresh.API_BASE).toBe('https://api.example.test');
         expect(fresh.oauthStartUrl('github')).toBe(
             'https://api.example.test/api/auth/github',
+        );
+    });
+});
+
+describe('resolveApiBase', () => {
+    it('uses the same origin when the hub URL is relative', () => {
+        expect(resolveApiBase(undefined, '/hubs/game')).toBe('');
+    });
+
+    it('uses the hub origin when the hub URL is absolute', () => {
+        expect(
+            resolveApiBase(undefined, 'https://tankit.example/hubs/game'),
+        ).toBe('https://tankit.example');
+    });
+
+    it('prefers an explicit API URL', () => {
+        expect(resolveApiBase('https://api.example/', '/hubs/game')).toBe(
+            'https://api.example',
         );
     });
 });
