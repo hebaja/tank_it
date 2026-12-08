@@ -82,6 +82,17 @@ export class Tank extends Physics.Arcade.Sprite {
         this.isLocal = isLocal;
         this.angle = angle;
 
+        // Remote tanks get their position from the network every frame.
+        // Arcade splits separation 50/50 between dynamic bodies, so the
+        // remote half is overwritten by applyRemoteState() and the local
+        // tank sinks deeper each frame. Making remote bodies immovable
+        // puts the full separation on the local tank.
+        if (!isLocal) {
+            const body = this.body as Phaser.Physics.Arcade.Body;
+            body.setImmovable(true);
+            body.pushable = false;
+        }
+
         if (this.isLocal)
             this.controls = keyboard.addKeys({
                 A: Input.Keyboard.KeyCodes.A,

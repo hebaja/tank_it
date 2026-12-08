@@ -47,11 +47,13 @@ function createManager(initialStep = -1) {
             setCollision: vi.fn(),
         };
     });
+    const wallTiles: Array<(typeof tiles)[number]> = [];
     const layer = {
         width: 15 * 64,
         setDepth: vi.fn().mockReturnThis(),
         forEachTile: (callback: (tile: (typeof tiles)[number]) => void) =>
             tiles.forEach(callback),
+        getTilesWithinWorldXY: vi.fn(() => wallTiles),
     };
     const map = {
         addTilesetImage: vi.fn(() => ({ firstgid: 100 })),
@@ -69,19 +71,53 @@ function createManager(initialStep = -1) {
             };
         }),
     };
+    const colliders: Array<{
+        object1: unknown;
+        object2: unknown;
+        callback?: (...args: unknown[]) => void;
+    }> = [];
     const scene = {
         events,
-        physics: { add: { collider: vi.fn() } },
+        physics: {
+            add: {
+                collider: vi.fn(
+                    (
+                        object1: unknown,
+                        object2: unknown,
+                        callback?: (...args: unknown[]) => void,
+                    ) => {
+                        colliders.push({ object1, object2, callback });
+                        return {};
+                    },
+                ),
+            },
+        },
         tweens,
     } as unknown as Scene;
+    const tankGroup = {};
+    const projectileGroup = {};
+    const onProjectileDestroyed = vi.fn();
     const manager = new DeathWallManager(
         scene,
         map as unknown as Tilemaps.Tilemap,
-        {} as never,
+        tankGroup as never,
+        projectileGroup as never,
         initialStep,
+        onProjectileDestroyed,
     );
 
-    return { manager, events, tiles, tweenConfigs, tweens };
+    return {
+        manager,
+        events,
+        tiles,
+        tweenConfigs,
+        tweens,
+        layer,
+        colliders,
+        tankGroup,
+        projectileGroup,
+        onProjectileDestroyed,
+    };
 }
 
 function ringTiles(
@@ -170,5 +206,42 @@ describe('DeathWallManager', () => {
         expect(finish).not.toHaveBeenCalled();
         completions[completions.length - 1]?.();
         expect(finish).toHaveBeenCalledTimes(1);
+    });
+
+    it('explodes and destroys projectiles that hit the wall', () => {
+        const { events, colliders, projectileGroup, onProjectileDestroyed } =
+            createManager();
+        const explosions = vi.fn();
+        events.on(GameEvent.Explosion, explosions);
+
+        const wallCollider = colliders.find(
+            (collider) => collider.object2 === projectileGroup,
+        );
+        const projectile = { x: 128, y: 256 };
+        wallCollider?.callback?.(projectile);
+
+        expect(explosions).toHaveBeenCalledWith({
+            x: 128,
+            y: 256,
+            type: GameEvent.Explosion,
+        });
+        expect(onProjectileDestroyed).toHaveBeenCalledWith(projectile);
+    });
+
+    it('reports whether a point is next to a colliding wall tile', () => {
+        const { manager, layer, tiles } = createManager();
+
+        layer.getTilesWithinWorldXY.mockReturnValueOnce([]);
+        expect(manager.isWallNear(100, 200)).toBe(false);
+
+        layer.getTilesWithinWorldXY.mockReturnValueOnce([tiles[0]]);
+        expect(manager.isWallNear(100, 200)).toBe(true);
+        expect(layer.getTilesWithinWorldXY).toHaveBeenLastCalledWith(
+            92,
+            192,
+            16,
+            16,
+            { isColliding: true },
+        );
     });
 });

@@ -409,6 +409,9 @@ export class Game extends Scene {
         const owner = proj.getOwner();
         const projectileId = proj.getId();
         const color = proj.getColor();
+        const x = proj.x;
+        const y = proj.y;
+        const angle = proj.angle;
         proj.destroy();
         if (!owner?.getIsLocal()) return;
 
@@ -416,11 +419,8 @@ export class Game extends Scene {
             roomId: sessionConfig.roomId,
             ownerId: owner.getColor(),
             projectileId: projectileId,
-            origin: {
-                x: proj.x,
-                y: proj.y,
-            },
-            angle: proj.angle,
+            origin: { x, y },
+            angle: angle,
             color: color,
             timestamp: Date.now(),
             sequence: 0,
@@ -583,7 +583,9 @@ export class Game extends Scene {
                     this,
                     this.map,
                     this.tankGroup,
+                    this.projectileGroup,
                     payload.deathWallStep,
+                    (proj) => this.destroyProjectile(proj),
                 );
             } else {
                 this.deathWallManager.reset(payload.deathWallStep);
@@ -722,6 +724,13 @@ export class Game extends Scene {
             .find((c) => (c as Projectile).getId() === payload.projectileId) as
             Projectile | undefined;
         if (!proj) return;
+        const { x, y } = payload.origin;
+        if (this.deathWallManager?.isWallNear(x, y))
+            this.events.emit(GameEvent.Explosion, {
+                x,
+                y,
+                type: GameEvent.Explosion,
+            });
         proj.destroy();
     };
 

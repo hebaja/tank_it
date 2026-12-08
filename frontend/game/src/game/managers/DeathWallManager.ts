@@ -1,6 +1,7 @@
 import { Physics, Scene, Tilemaps } from 'phaser';
 import { GAME_CONFIG } from '../config/game';
 import { GameEvent } from '../config/events';
+import { Projectile } from '../objects/Projectile';
 
 const DEATH_WALL_RINGS = 6; // must match DeathWallTimer.MaxStep on backend
 
@@ -19,7 +20,9 @@ export class DeathWallManager {
         scene: Scene,
         map: Tilemaps.Tilemap,
         tankGroup: Physics.Arcade.Group,
+        projectileGroup: Physics.Arcade.Group,
         initialStep: number = -1,
+        private readonly onProjectileDestroyed: (proj: Projectile) => void,
     ) {
         this.scene = scene;
         const dangerTileset = map.addTilesetImage(
@@ -36,6 +39,15 @@ export class DeathWallManager {
         this.dangerIndex = this.destroyedIndex - 1;
 
         scene.physics.add.collider(this.dangerLayer, tankGroup);
+        scene.physics.add.collider(this.dangerLayer, projectileGroup, (p) => {
+            const proj = p as Projectile;
+            scene.events.emit(GameEvent.Explosion, {
+                x: proj.x,
+                y: proj.y,
+                type: GameEvent.Explosion,
+            });
+            this.onProjectileDestroyed(proj);
+        });
 
         if (initialStep >= 0) this.catchUp(initialStep);
     }
@@ -65,6 +77,18 @@ export class DeathWallManager {
             e.remove();
         });
         this.effect = [];
+    }
+
+    isWallNear(x: number, y: number, pad = 8): boolean {
+        return (
+            this.dangerLayer.getTilesWithinWorldXY(
+                x - pad,
+                y - pad,
+                pad * 2,
+                pad * 2,
+                { isColliding: true },
+            ).length > 0
+        );
     }
 
     private catchUp(step: number) {
