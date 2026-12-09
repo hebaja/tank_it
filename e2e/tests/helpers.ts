@@ -55,9 +55,10 @@ export async function registerThroughUi(
 }
 
 export async function signOut(page: Page): Promise<void> {
-    // The shell keeps a labelled button for desktop and an icon button for
-    // mobile — both are in the DOM, so take the first one.
-    await page.getByRole('button', { name: 'Sign out' }).first().click();
+    await page
+        .getByRole('navigation', { name: 'Main' })
+        .getByRole('button', { name: 'Logout' })
+        .click();
     await expect(page.getByText('Guest', { exact: true })).toBeVisible();
 }
 

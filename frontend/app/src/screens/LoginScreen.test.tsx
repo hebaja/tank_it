@@ -6,6 +6,7 @@ import {
     makeAuthResponse,
     requestBody,
     stubFetch,
+    page,
 } from '../test/helpers';
 
 async function fillCredentials(
@@ -18,7 +19,9 @@ async function fillCredentials(
 }
 
 async function openLogin(app: RenderedApp) {
-    await app.user.click(app.screen.getByRole('button', { name: 'Login' }));
+    await app.user.click(
+        page(app.screen).getByRole('button', { name: 'Login' }),
+    );
     await app.screen.findByRole('heading', { name: 'Welcome back' });
 }
 
@@ -62,7 +65,11 @@ describe('LoginScreen', () => {
             app.screen.getByRole('button', { name: 'Sign in' }),
         );
 
-        expect(await app.screen.findByText('gabriel')).toBeInTheDocument();
+        // Signing in sends the user back to the landing page.
+        expect(
+            await page(app.screen).findByRole('button', { name: 'Logout' }),
+        ).toBeInTheDocument();
+        expect(app.screen.getByText('gabriel')).toBeInTheDocument();
         expect(fetchUrls(fetchMock)).toEqual([
             'http://localhost:8080/api/auth/login',
         ]);

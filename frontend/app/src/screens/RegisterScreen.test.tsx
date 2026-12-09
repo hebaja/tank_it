@@ -7,6 +7,7 @@ import {
     makeAuthResponse,
     requestBody,
     stubFetch,
+    page,
 } from '../test/helpers';
 
 const valid = {
@@ -16,7 +17,9 @@ const valid = {
 };
 
 async function openRegister(app: RenderedApp) {
-    await app.user.click(app.screen.getByRole('button', { name: 'Login' }));
+    await app.user.click(
+        page(app.screen).getByRole('button', { name: 'Login' }),
+    );
     await app.screen.findByRole('heading', { name: 'Welcome back' });
     await app.user.click(
         app.screen.getByRole('button', { name: 'Create an account' }),
@@ -191,7 +194,11 @@ describe('RegisterScreen', () => {
             app.screen.getByRole('button', { name: 'Create account' }),
         );
 
-        expect(await app.screen.findByText('pilot42')).toBeInTheDocument();
+        // Signing in sends the user back to the landing page.
+        expect(
+            await page(app.screen).findByRole('button', { name: 'Logout' }),
+        ).toBeInTheDocument();
+        expect(app.screen.getByText('pilot42')).toBeInTheDocument();
         expect(fetchUrls(fetchMock)).toEqual([
             'http://localhost:8080/api/auth/register',
         ]);

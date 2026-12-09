@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderApp, type RenderedApp } from '../test/appHarness';
-import { seedSession } from '../test/helpers';
+import { page, seedSession } from '../test/helpers';
 
 interface FakePlayer {
     connectionId: string;
@@ -130,7 +130,7 @@ describe('LobbyScreen', () => {
     it('joins the default room and marks me in the player list', async () => {
         const app = await renderApp();
         await app.user.click(
-            app.screen.getByRole('button', { name: 'Online Play' }),
+            page(app.screen).getByRole('button', { name: 'Online Play' }),
         );
         await app.screen.findByRole('heading', { name: 'Ready to roll?' });
 
@@ -149,7 +149,7 @@ describe('LobbyScreen', () => {
     it('joins a custom room with the picked tank color', async () => {
         const app = await renderApp();
         await app.user.click(
-            app.screen.getByRole('button', { name: 'Online Play' }),
+            page(app.screen).getByRole('button', { name: 'Online Play' }),
         );
         await app.screen.findByRole('heading', { name: 'Ready to roll?' });
 
@@ -180,7 +180,7 @@ describe('LobbyScreen', () => {
         fakeHub.config.players = [{ connectionId: 'conn-me', color: 'blue' }];
         const app = await renderApp();
         await app.user.click(
-            app.screen.getByRole('button', { name: 'Online Play' }),
+            page(app.screen).getByRole('button', { name: 'Online Play' }),
         );
         await app.screen.findByRole('heading', { name: 'Ready to roll?' });
         await joinDefaultRoom(app);
@@ -213,7 +213,7 @@ describe('LobbyScreen', () => {
         fakeHub.config.joinError = new Error('roomId is required');
         const app = await renderApp();
         await app.user.click(
-            app.screen.getByRole('button', { name: 'Online Play' }),
+            page(app.screen).getByRole('button', { name: 'Online Play' }),
         );
         await app.screen.findByRole('heading', { name: 'Ready to roll?' });
 
@@ -231,7 +231,7 @@ describe('LobbyScreen', () => {
     it('leaves the room and tears the connection down', async () => {
         const app = await renderApp();
         await app.user.click(
-            app.screen.getByRole('button', { name: 'Online Play' }),
+            page(app.screen).getByRole('button', { name: 'Online Play' }),
         );
         await app.screen.findByRole('heading', { name: 'Ready to roll?' });
         await joinDefaultRoom(app);
@@ -262,7 +262,7 @@ describe('LobbyScreen', () => {
     it('starts the match through the hub', async () => {
         const app = await renderApp();
         await app.user.click(
-            app.screen.getByRole('button', { name: 'Online Play' }),
+            page(app.screen).getByRole('button', { name: 'Online Play' }),
         );
         await app.screen.findByRole('heading', { name: 'Ready to roll?' });
         await joinDefaultRoom(app);
@@ -283,7 +283,7 @@ describe('LobbyScreen', () => {
         fakeHub.config.startMatchError = new Error('not allowed');
         const app = await renderApp();
         await app.user.click(
-            app.screen.getByRole('button', { name: 'Online Play' }),
+            page(app.screen).getByRole('button', { name: 'Online Play' }),
         );
         await app.screen.findByRole('heading', { name: 'Ready to roll?' });
         await joinDefaultRoom(app);
@@ -300,7 +300,7 @@ describe('LobbyScreen', () => {
     it('joins in championship mode and forwards the championship id', async () => {
         const app = await renderApp();
         await app.user.click(
-            app.screen.getByRole('button', { name: 'Online Play' }),
+            page(app.screen).getByRole('button', { name: 'Online Play' }),
         );
         await app.screen.findByRole('heading', { name: 'Ready to roll?' });
 
@@ -339,7 +339,7 @@ describe('LobbyScreen', () => {
         try {
             const app = await renderApp();
             await app.user.click(
-                app.screen.getByRole('button', { name: 'Online Play' }),
+                page(app.screen).getByRole('button', { name: 'Online Play' }),
             );
             await app.screen.findByRole('heading', { name: 'Ready to roll?' });
 
@@ -367,7 +367,7 @@ describe('LobbyScreen', () => {
         ];
         const app = await renderApp();
         await app.user.click(
-            app.screen.getByRole('button', { name: 'Online Play' }),
+            page(app.screen).getByRole('button', { name: 'Online Play' }),
         );
         await app.screen.findByRole('heading', { name: 'Ready to roll?' });
         await joinDefaultRoom(app);

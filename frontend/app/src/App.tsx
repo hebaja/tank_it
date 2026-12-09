@@ -1,21 +1,33 @@
+import Box from '@mui/material/Box';
+import Container from '@mui/material/Container';
 import CssBaseline from '@mui/material/CssBaseline';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { ThemeProvider } from '@mui/material/styles';
 import { useEffect, useState } from 'react';
+import {
+    BrowserRouter,
+    Navigate,
+    Outlet,
+    Route,
+    Routes,
+    useLocation,
+    useNavigate,
+} from 'react-router';
 import { AuthProvider, useAuth } from './auth/AuthContext';
+import { LinkedAccounts } from './auth/LinkedAccounts';
 import { OAuthButtons } from './auth/OAuthButtons';
 import { isOAuthCallbackPath } from './auth/oauthCallback';
 import { LoginScreen } from './screens/LoginScreen';
 import { OAuthCallbackScreen } from './screens/OAuthCallbackScreen';
 import { RegisterScreen } from './screens/RegisterScreen';
 import { LandingScreen } from './screens/LandingScreen';
-import { AppShell } from './shell/AppShell';
+import { TopBar } from './components/TopBar';
+import { LobbyScreen } from './screens/LobbyScreen';
 import { TermsProvider } from './terms/TermsContext';
 import theme from './theme';
 
 type AuthView = 'login' | 'register';
-type AppView = 'landing' | 'auth' | 'lobby';
 
 function FullPage({ label }: { label: string }) {
     return (
@@ -36,35 +48,27 @@ function FullPage({ label }: { label: string }) {
     );
 }
 
-function AuthScreen({ onBack }: { onBack: () => void }) {
+function AuthScreen() {
     const [view, setView] = useState<AuthView>('login');
 
     return (
         <Stack
             spacing={3}
             sx={{
-                minHeight: '100vh',
+                flexGrow: 1,
                 px: 2,
                 py: 4,
                 alignItems: 'center',
                 justifyContent: 'center',
             }}
         >
-            <ButtonBack onBack={onBack} />
-            <Stack
-                spacing={0.5}
-                sx={{ alignItems: 'center', textAlign: 'center' }}
+            <Typography
+                variant="body2"
+                color="text.secondary"
+                sx={{ textAlign: 'center' }}
             >
-                <Typography
-                    variant="h3"
-                    sx={{ fontWeight: 900, letterSpacing: -1 }}
-                >
-                    Tank It!
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                    Online tank battles with friends — sign in to get rolling.
-                </Typography>
-            </Stack>
+                Online tank battles with friends — sign in to get rolling.
+            </Typography>
 
             {view === 'login' ? (
                 <LoginScreen onSwitchToRegister={() => setView('register')} />
@@ -80,75 +84,88 @@ function AuthScreen({ onBack }: { onBack: () => void }) {
     );
 }
 
-function ButtonBack({ onBack }: { onBack: () => void }) {
+const TITLES: Record<string, string> = {
+    '/lobby': 'Tank It! — Lobby',
+    '/login': 'Tank It! — Sign in',
+};
+
+/** Local play is not implemented yet. */
+const handleLocalPlay = () => {};
+
+interface AppLayoutProps {
+    onHome: () => void;
+    onLoginLogout: () => void;
+    onLocalPlay: () => void;
+    onOnlinePlay: () => void;
+}
+
+/** Page frame shared by every route: the top bar above the page. */
+function AppLayout(props: AppLayoutProps) {
     return (
-        <Stack
+        <Box
             sx={{
-                width: '100%',
-                maxWidth: 460,
-                alignItems: 'flex-start',
+                minHeight: '100vh',
+                display: 'flex',
+                flexDirection: 'column',
+                bgcolor: 'background.default',
             }}
         >
-            <Typography
-                component="button"
-                type="button"
-                onClick={onBack}
-                sx={{
-                    border: 0,
-                    background: 'none',
-                    color: 'text.secondary',
-                    cursor: 'pointer',
-                    p: 0,
-                    font: 'inherit',
-                }}
+            <TopBar {...props} />
+            <Box
+                component="main"
+                sx={{ flexGrow: 1, display: 'flex', flexDirection: 'column' }}
             >
-                ← Back to home
-            </Typography>
-        </Stack>
+                <Outlet />
+            </Box>
+        </Box>
     );
 }
 
-function Routes() {
-    const { status, logout, notice, ensureSession } = useAuth();
-    const [view, setView] = useState<AppView>('landing');
-    const [afterAuthView, setAfterAuthView] = useState<'landing' | 'lobby'>(
-        'landing',
+/** Lobby route: a direct visit gets a guest session just like Online Play. */
+function LobbyRoute() {
+    const { ensureSession } = useAuth();
+
+    useEffect(() => {
+        // The lobby retries (and surfaces the error) when joining if this fails.
+        ensureSession().catch(() => {});
+    }, [ensureSession]);
+
+    return (
+        <Container maxWidth="sm" sx={{ py: { xs: 3, sm: 5 } }}>
+            <Stack spacing={3}>
+                <LobbyScreen />
+                <LinkedAccounts />
+            </Stack>
+        </Container>
     );
+}
+
+function AppRoutes() {
+    const { status, logout, notice, ensureSession } = useAuth();
+    const navigate = useNavigate();
+    const { pathname } = useLocation();
 
     // Open the auth screen when an OAuth failure notice arrives at boot.
     useEffect(() => {
-        if (status === 'anonymous' && notice && view === 'landing') {
-            setView('auth');
+        if (status === 'anonymous' && notice && pathname === '/') {
+            navigate('/login', { replace: true });
         }
-    }, [status, notice, view]);
-
-    // Authenticated users can't stay on the auth screen.
-    useEffect(() => {
-        if (status === 'authenticated' && view === 'auth') {
-            setView(afterAuthView);
-        }
-    }, [status, view, afterAuthView]);
-
-    // Online play is open without a session, so the lobby stays mounted
-    // regardless of auth status.
+    }, [status, notice, pathname, navigate]);
 
     useEffect(() => {
         document.title =
-            view === 'lobby' && status !== 'anonymous'
-                ? 'Tank It! — Lobby'
-                : view === 'auth'
-                  ? 'Tank It! — Sign in'
-                  : 'Tank It!';
-    }, [view, status]);
+            pathname === '/lobby' && status === 'anonymous'
+                ? 'Tank It!'
+                : (TITLES[pathname] ?? 'Tank It!');
+    }, [pathname, status]);
 
     const handleLoginLogout = () => {
         if (status === 'authenticated') {
             logout();
-            setView('landing');
+            navigate('/');
             return;
         }
-        setAfterAuthView('landing');
-        setView('auth');
+        navigate('/login');
     };
 
     const handleOnlinePlay = () => {
@@ -156,7 +173,7 @@ function Routes() {
         // without a session silently get a guest account; the lobby retries
         // (and surfaces the error) when joining if this fails.
         ensureSession().catch(() => {});
-        setView('lobby');
+        navigate('/lobby');
     };
 
     if (status === 'loading') {
@@ -166,24 +183,51 @@ function Routes() {
             <FullPage label="Loading Tank It!…" />
         );
     }
-    if (view === 'lobby') return <AppShell />;
-    if (view === 'auth') {
-        return (
-            <AuthScreen
-                onBack={() => {
-                    setView('landing');
-                }}
-            />
-        );
-    }
+
     return (
-        <LandingScreen
-            onLoginLogout={handleLoginLogout}
-            onLocalPlay={() => {
-                // Local play is not implemented yet.
-            }}
-            onOnlinePlay={handleOnlinePlay}
-        />
+        <Routes>
+            <Route
+                element={
+                    <AppLayout
+                        onHome={() => navigate('/')}
+                        onLoginLogout={handleLoginLogout}
+                        onLocalPlay={handleLocalPlay}
+                        onOnlinePlay={handleOnlinePlay}
+                    />
+                }
+            >
+                <Route
+                    path="/"
+                    element={
+                        <LandingScreen
+                            onLoginLogout={handleLoginLogout}
+                            onLocalPlay={handleLocalPlay}
+                            onOnlinePlay={handleOnlinePlay}
+                        />
+                    }
+                />
+                <Route
+                    path="/login"
+                    element={
+                        // Authenticated users can't stay on the auth screen.
+                        status === 'authenticated' ? (
+                            <Navigate to="/" replace />
+                        ) : (
+                            <AuthScreen />
+                        )
+                    }
+                />
+                {/* Online play is open without a session. */}
+                <Route path="/lobby" element={<LobbyRoute />} />
+            </Route>
+            {/* Boot already rewrote the URL with history.replaceState, which
+                the router does not observe; sync it back to home. */}
+            <Route
+                path="/auth/callback"
+                element={<Navigate to="/" replace />}
+            />
+            <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
     );
 }
 
@@ -193,7 +237,9 @@ export default function App() {
             <CssBaseline />
             <TermsProvider>
                 <AuthProvider>
-                    <Routes />
+                    <BrowserRouter>
+                        <AppRoutes />
+                    </BrowserRouter>
                 </AuthProvider>
             </TermsProvider>
         </ThemeProvider>

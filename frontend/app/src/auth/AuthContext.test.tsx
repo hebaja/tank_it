@@ -8,6 +8,7 @@ import {
     requestBody,
     seedSession,
     stubFetch,
+    page,
 } from '../test/helpers';
 
 function unexpectedFetch(url: string): never {
@@ -29,7 +30,7 @@ describe('AuthContext guest sessions', () => {
         await app.screen.findByRole('heading', { name: 'Tank It!' });
 
         await app.user.click(
-            app.screen.getByRole('button', { name: 'Online Play' }),
+            page(app.screen).getByRole('button', { name: 'Online Play' }),
         );
 
         expect(
@@ -47,10 +48,12 @@ describe('AuthContext guest sessions', () => {
                 isGuest: true,
             },
         );
-        // A guest cannot sign out (it would throw its identity away).
+        // A guest cannot sign out (it would throw its identity away); the
+        // top bar offers Login instead.
+        expect(app.screen.queryByRole('button', { name: 'Logout' })).toBeNull();
         expect(
-            app.screen.queryByRole('button', { name: /sign out/i }),
-        ).toBeNull();
+            app.screen.getByRole('button', { name: 'Login' }),
+        ).toBeInTheDocument();
     });
 
     it('reuses a stored guest session instead of creating another one', async () => {
@@ -61,11 +64,11 @@ describe('AuthContext guest sessions', () => {
         expect(await app.screen.findByText('lucky_cat')).toBeInTheDocument();
         // Guests still see Login (not Logout) on the landing page.
         expect(
-            app.screen.getByRole('button', { name: 'Login' }),
+            page(app.screen).getByRole('button', { name: 'Login' }),
         ).toBeInTheDocument();
 
         await app.user.click(
-            app.screen.getByRole('button', { name: 'Online Play' }),
+            page(app.screen).getByRole('button', { name: 'Online Play' }),
         );
 
         expect(fetchMock).not.toHaveBeenCalled();
@@ -241,16 +244,13 @@ describe('AuthContext boot', () => {
 
         const app = await renderApp();
         await app.user.click(
-            app.screen.getByRole('button', { name: 'Online Play' }),
+            page(app.screen).getByRole('button', { name: 'Online Play' }),
         );
         await app.screen.findByRole('heading', { name: 'Ready to roll?' });
 
-        // The shell keeps a labelled button for desktop and a tooltip-labelled
-        // icon button for mobile; both sign out, so click the first one.
-        const [signOut] = app.screen.getAllByRole('button', {
-            name: 'Sign out',
-        });
-        await app.user.click(signOut);
+        await app.user.click(
+            app.screen.getByRole('button', { name: 'Logout' }),
+        );
 
         expect(
             await app.screen.findByRole('heading', { name: 'Tank It!' }),
