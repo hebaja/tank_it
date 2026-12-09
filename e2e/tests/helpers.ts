@@ -136,20 +136,31 @@ export async function openLobby(
     ).toBeVisible();
 }
 
+export async function chooseColor(page: Page, color: string): Promise<void> {
+    await page.getByRole('combobox', { name: 'Tank color' }).click();
+    await page.getByRole('option', { name: color, exact: true }).click();
+}
+
+/** Joins by typing the room ID; an unknown ID creates that room. */
 export async function joinRoom(
     page: Page,
-    options: { roomId?: string; color?: string } = {},
+    options: { roomId: string; color?: string },
 ): Promise<void> {
-    if (options.roomId !== undefined) {
-        await page.locator('#room-id').fill(options.roomId);
-    }
-    if (options.color !== undefined) {
-        await page.getByRole('combobox', { name: 'Tank color' }).click();
-        await page
-            .getByRole('option', { name: options.color, exact: true })
-            .click();
-    }
+    await page.locator('#room-id').fill(options.roomId);
+    if (options.color !== undefined) await chooseColor(page, options.color);
     await page.getByRole('button', { name: 'Join', exact: true }).click();
+}
+
+/** Creates a room through POST /api/rooms and returns its server code. */
+export async function createRoom(
+    page: Page,
+    options: { color?: string } = {},
+): Promise<string> {
+    if (options.color !== undefined) await chooseColor(page, options.color);
+    await page.getByRole('button', { name: 'Create room' }).click();
+    const heading = page.getByRole('heading', { name: /^Room: / });
+    await expect(heading).toBeVisible();
+    return ((await heading.textContent()) ?? '').replace('Room: ', '');
 }
 
 /** Room IDs are unique per test so parallel workers never share a room. */

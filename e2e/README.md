@@ -1,7 +1,7 @@
 # Tank It! end-to-end tests
 
 Browser tests for the two flows the SPA is built around: **auth** (register,
-sign in, sign out, error handling) and the **lobby** (join a room, see players
+sign in, sign out, error handling) and the **lobby** (create, list and join rooms, see players
 arrive and leave over a real SignalR connection, start the match).
 
 These are **local-only on purpose** — CI keeps running lint / typecheck /
@@ -40,11 +40,11 @@ needs Postgres on `localhost:5432`.
 
 ## Layout
 
-| File                  | Covers                                                                                                    |
-| --------------------- | --------------------------------------------------------------------------------------------------------- |
-| `tests/auth.spec.ts`  | register → lobby, reload persistence, sign out/in, wrong password, terms validation, OAuth failure notice |
-| `tests/lobby.spec.ts` | default + custom room joins, two players over the hub, leaving, match start hand-off                      |
-| `tests/helpers.ts`    | identities, session seeding, shared page objects                                                          |
+| File                  | Covers                                                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `tests/auth.spec.ts`  | register → lobby, reload persistence, sign out/in, wrong password, terms validation, OAuth failure notice           |
+| `tests/lobby.spec.ts` | room creation, joins by code and from the list, two players over the hub, leaving, ready-up and host start hand-off |
+| `tests/helpers.ts`    | identities, session seeding, shared page objects                                                                    |
 
 Browsers come from `@playwright/test` (pinned to 1.63.0, chromium build 1243);
 `yarn install` downloads them on first run.
