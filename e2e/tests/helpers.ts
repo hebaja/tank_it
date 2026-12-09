@@ -27,15 +27,29 @@ export function freshIdentity(): Identity {
     };
 }
 
+/** Opens the sign-in form from the landing page's Login button. */
+export async function openSignIn(page: Page): Promise<void> {
+    await page.getByRole('button', { name: 'Login', exact: true }).click();
+    await expect(
+        page.getByRole('heading', { name: 'Welcome back' }),
+    ).toBeVisible();
+}
+
+/** Landing → Login → "Create an account": the sign-up form. */
+export async function openRegistration(page: Page): Promise<void> {
+    await page.goto('/');
+    await openSignIn(page);
+    await page
+        .getByRole('button', { name: 'Create an account', exact: true })
+        .click();
+}
+
 /** Full sign-up through the UI — the auth flow itself is under test. */
 export async function registerThroughUi(
     page: Page,
     identity: Identity,
 ): Promise<void> {
-    await page.goto('/');
-    await page
-        .getByRole('button', { name: 'Create an account', exact: true })
-        .click();
+    await openRegistration(page);
     await expect(
         page.getByRole('heading', { name: 'Create your account' }),
     ).toBeVisible();
@@ -55,9 +69,9 @@ export async function registerThroughUi(
 }
 
 export async function signOut(page: Page): Promise<void> {
-    // The shell keeps a labelled button for desktop and an icon button for
-    // mobile — both are in the DOM, so take the first one.
-    await page.getByRole('button', { name: 'Sign out' }).first().click();
+    // Signing in returns to the landing page, whose Login button turns into
+    // Logout once authenticated.
+    await page.getByRole('button', { name: 'Logout', exact: true }).click();
     await expect(page.getByText('Guest', { exact: true })).toBeVisible();
 }
 
@@ -66,6 +80,7 @@ export async function signIn(
     identifier: string,
     password: string,
 ): Promise<void> {
+    await openSignIn(page);
     await page.locator('#identifier').fill(identifier);
     await page.locator('#password').fill(password);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
