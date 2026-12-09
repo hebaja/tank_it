@@ -44,13 +44,14 @@ export function TopBar({
         >
             <Toolbar disableGutters>
                 <Container
-                    maxWidth="md"
+                    maxWidth={false}
                     sx={{
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         gap: 2,
                         py: 1,
+                        px: { xs: 2, sm: 3, md: 4 },
                     }}
                 >
                     <Box
