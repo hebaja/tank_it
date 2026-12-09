@@ -7,6 +7,7 @@ import type {
 import { renderApp, type RenderedApp } from '../test/appHarness';
 import {
     jsonResponse,
+    page,
     requestBody,
     seedSession,
     stubFetch,
@@ -192,7 +193,7 @@ let fetchMock: FetchStub;
 async function openLobby(): Promise<RenderedApp> {
     const app = await renderApp();
     await app.user.click(
-        app.screen.getByRole('button', { name: 'Online Play' }),
+        page(app.screen).getByRole('button', { name: 'Online Play' }),
     );
     await app.screen.findByRole('heading', { name: 'Ready to roll?' });
     return app;

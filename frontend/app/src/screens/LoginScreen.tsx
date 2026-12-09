@@ -36,7 +36,7 @@ export function LoginScreen({ onSwitchToRegister }: LoginScreenProps) {
         setSubmitting(true);
         try {
             await login({ identifier: identifier.trim(), password });
-            // AuthContext flips to the app shell; nothing else to do here.
+            // AuthContext flips to the signed-in state; the router takes it from there.
         } catch (err) {
             setError(
                 err instanceof ApiError

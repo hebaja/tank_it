@@ -1,3 +1,4 @@
+import { screen, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import type { AuthResponse, Session } from '../auth/types';
 
@@ -113,4 +114,14 @@ export function fakeJwt(claims: Record<string, unknown>): string {
         encode(claims),
         'not-a-real-signature',
     ].join('.');
+}
+
+/** Queries scoped to the page body, below the app-wide top bar. */
+export function page(view: typeof screen) {
+    return within(view.getByRole('main'));
+}
+
+/** Queries scoped to the app-wide top bar's navigation. */
+export function topBar(view: typeof screen) {
+    return within(view.getByRole('navigation', { name: 'Main' }));
 }
