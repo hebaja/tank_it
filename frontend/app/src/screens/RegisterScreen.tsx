@@ -89,7 +89,7 @@ export function RegisterScreen({ onSwitchToLogin }: RegisterScreenProps) {
                     ? { displayName: displayName.trim() }
                     : {}),
             });
-            // AuthContext flips to the app shell; nothing else to do here.
+            // AuthContext flips to the signed-in state; the router takes it from there.
         } catch (err) {
             setError(
                 err instanceof ApiError

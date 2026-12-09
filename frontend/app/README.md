@@ -47,10 +47,11 @@ Screens: `src/screens/LoginScreen.tsx`, `src/screens/RegisterScreen.tsx`; shared
 
 ## Lobby (wired)
 
-`src/shell/` hosts the authenticated shell (top bar with signed-in user + sign-out) and
-`LobbyScreen` — the join/room/player-list/start flow ported from the old vanilla entry
-(`src/main.ts`, removed), reusing `src/net/LobbyHubConnection.ts` unchanged. A started match
-redirects to the game core (`VITE_GAME_URL`).
+`src/components/TopBar.tsx` is the app-wide top bar (navigation on the left, current user on
+the right), shown above every page. `src/screens/LobbyScreen.tsx` is the
+join/room/player-list/start flow ported from the old vanilla entry (`src/main.ts`, removed),
+reusing `src/net/LobbyHubConnection.ts` unchanged. A started match redirects to the game core
+(`VITE_GAME_URL`).
 
 ## Remaining
 
