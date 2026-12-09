@@ -2,6 +2,7 @@ import * as signalR from '@microsoft/signalr';
 import {
     GameMode,
     GameStartedPayload,
+    LobbyPayload,
     PlayerJoinedPayload,
     PlayerLeftPayload,
     RoomStatusPayload,
@@ -57,6 +58,18 @@ export class LobbyHubConnection {
 
     async startMatch(roomId: string, champId: string): Promise<void> {
         await this.conn.invoke('StartMatch', roomId, champId);
+    }
+
+    async setReady(roomId: string, ready: boolean): Promise<void> {
+        await this.conn.invoke('SetReady', roomId, ready);
+    }
+
+    onLobbyUpdated(cb: (p: LobbyPayload) => void): void {
+        this.conn.on('LobbyUpdated', cb);
+    }
+
+    offLobbyUpdated(cb: (p: LobbyPayload) => void): void {
+        this.conn.off('LobbyUpdated', cb);
     }
 
     onPlayerJoined(cb: (p: PlayerJoinedPayload) => void): void {

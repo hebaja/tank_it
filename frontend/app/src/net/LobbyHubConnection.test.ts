@@ -214,4 +214,22 @@ describe('LobbyHubConnection', () => {
         expect(left).toHaveBeenCalledTimes(1);
         expect(started).toHaveBeenCalledTimes(1);
     });
+
+    it('sets ready state and follows lobby updates', async () => {
+        const { wrapper, connection } = build();
+        const updated = vi.fn();
+        const lobby = { roomId: 'room-7', players: [] };
+
+        await wrapper.setReady('room-7', true);
+        wrapper.onLobbyUpdated(updated);
+        connection.emit('LobbyUpdated', lobby);
+        wrapper.offLobbyUpdated(updated);
+        connection.emit('LobbyUpdated', lobby);
+
+        expect(connection.invokes).toEqual([
+            { method: 'SetReady', args: ['room-7', true] },
+        ]);
+        expect(updated).toHaveBeenCalledTimes(1);
+        expect(updated).toHaveBeenCalledWith(lobby);
+    });
 });
