@@ -68,7 +68,18 @@ export function LandingScreen({
                     alt="Tank It! — blue and red tanks facing off"
                     sx={{
                         width: '100%',
-                        maxWidth: { xs: 420, sm: 560, md: 720 },
+                        // From md up, also cap the width by the height left
+                        // under the top bar (image aspect ≈ 1.777), so the
+                        // landing never needs a scrollbar.
+                        maxWidth: {
+                            xs: 420,
+                            sm: 560,
+                            md: 'min(1100px, calc((100vh - 190px) * 1.777))',
+                        },
+                        // Side by side with the buttons, shrink to the width
+                        // left over instead of squeezing the button column.
+                        minWidth: 0,
+                        flex: { md: '1 1 0' },
                         height: 'auto',
                         display: 'block',
                         borderRadius: 2,
@@ -82,6 +93,7 @@ export function LandingScreen({
                     sx={{
                         width: '100%',
                         maxWidth: 320,
+                        flexShrink: 0,
                         alignItems: 'stretch',
                     }}
                 >
