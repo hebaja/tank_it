@@ -143,7 +143,7 @@ function LobbyRoute() {
 function AppRoutes() {
     const { status, logout, notice, ensureSession } = useAuth();
     const navigate = useNavigate();
-    const { pathname } = useLocation();
+    const { pathname, search } = useLocation();
 
     // Open the auth screen when an OAuth failure notice arrives at boot.
     useEffect(() => {
@@ -173,7 +173,9 @@ function AppRoutes() {
         // without a session silently get a guest account; the lobby retries
         // (and surfaces the error) when joining if this fails.
         ensureSession().catch(() => {});
-        navigate('/lobby');
+        // Keep the query string: the game sends players back to
+        // /?roomId=…&color=…&mode=… and the lobby prefills from it.
+        navigate({ pathname: '/lobby', search });
     };
 
     if (status === 'loading') {
