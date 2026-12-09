@@ -49,6 +49,9 @@ public sealed class GameHubIntegrationTests
         Assert.Contains(redRoom.Players, player => player.Color == "red");
         Assert.Equal("red", (await playerJoined.Task.WaitAsync(TimeSpan.FromSeconds(5))).Color);
 
+        // Blue joined first, so blue hosts and starts once both are ready.
+        await blue.InvokeAsync("SetReady", roomId, true);
+        await red.InvokeAsync("SetReady", roomId, true);
         await blue.InvokeAsync("StartMatch", roomId, blueRoom.ChampionshipId!.Value.ToString());
         Assert.Equal(roomId, (await blueMatchStarted.Task.WaitAsync(TimeSpan.FromSeconds(5))).RoomId);
         Assert.Equal(roomId, (await redMatchStarted.Task.WaitAsync(TimeSpan.FromSeconds(5))).RoomId);

@@ -35,7 +35,9 @@ public sealed class GameHubJoinRoomTests
         var fixture = new HubFixture();
         await fixture.Hub.JoinRoom(RoomId, "blue", "championship");
 
-        var returningHub = fixture.CreateHub("connection-b");
+        // Same player, second connection: the lobby -> game handoff.
+        var returningHub = fixture.CreateHub(
+            "connection-b", TestHubCallerContext.UserIdFor(ConnectionId));
         var joined = await returningHub.JoinRoom(RoomId, "blue", "championship");
 
         var player = Assert.Single(joined.Players);

@@ -54,10 +54,11 @@ public class GameHubIdentityTests
     {
         var fixture = new HubFixture();
         var blue = await fixture.Hub.JoinRoom(RoomId, "blue", "single");
-        await fixture.CreateHub(OtherConnectionId).JoinRoom(RoomId, "green", "single");
+        var guest = fixture.CreateHub(OtherConnectionId);
+        await guest.JoinRoom(RoomId, "green", "single");
         var championshipId = blue.ChampionshipId!.Value.ToString();
 
-        await fixture.Hub.StartMatch(RoomId, championshipId);
+        await fixture.StartFromLobbyAsync(championshipId, guest);
         await fixture.Hub.TankDestroy(new TankDestroyRequest
         {
             RoomId = RoomId,

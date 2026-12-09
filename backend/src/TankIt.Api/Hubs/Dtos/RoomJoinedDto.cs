@@ -12,4 +12,5 @@ public sealed class RoomJoinedDto
     public long RoomCreatedAt { get; init; } = 0;
     public PlayerInfo[] Players { get; init; } = [];
     public int DeathWallStep { get; init; } = -1;
+    public LobbyDto? Lobby { get; init; }
 }

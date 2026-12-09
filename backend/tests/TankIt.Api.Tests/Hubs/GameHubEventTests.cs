@@ -34,7 +34,9 @@ public sealed class GameHubEventTests
     {
         var fixture = new HubFixture();
         var joined = await fixture.Hub.JoinRoom(RoomId, "blue", "single");
-        await fixture.Hub.StartMatch(RoomId, joined.ChampionshipId!.Value.ToString());
+        var guest = fixture.CreateHub("connection-b");
+        await guest.JoinRoom(RoomId, "green", "single");
+        await fixture.StartFromLobbyAsync(joined.ChampionshipId!.Value.ToString(), guest);
         var block = new BlockDestroyRequest { RoomId = RoomId, TileX = 3, TileY = 4 };
         var barrel = new BarrelDestroyRequest { RoomId = RoomId, Index = 2 };
         var tank = new TankDestroyRequest { RoomId = RoomId, Color = "blue" };
@@ -66,7 +68,9 @@ public sealed class GameHubEventTests
     {
         var fixture = new HubFixture();
         var joined = await fixture.Hub.JoinRoom(RoomId, "blue", "single");
-        await fixture.Hub.StartMatch(RoomId, joined.ChampionshipId!.Value.ToString());
+        var guest = fixture.CreateHub("connection-b");
+        await guest.JoinRoom(RoomId, "green", "single");
+        await fixture.StartFromLobbyAsync(joined.ChampionshipId!.Value.ToString(), guest);
         var request = new MatchEndRequest
         {
             RoomId = RoomId,
@@ -78,8 +82,7 @@ public sealed class GameHubEventTests
 
         var ended = Assert.Single(fixture.Captured.MatchEnds);
         Assert.Equal("single", ended.Mode);
-        Assert.Single(ended.TanksScore);
-        Assert.Equal("blue", Assert.Single(ended.TanksScore).Color);
+        Assert.Equal(["blue", "green"], ended.TanksScore.Select(s => s.Color).Order());
         fixture.DeathWall.Stop(RoomId);
     }
 }

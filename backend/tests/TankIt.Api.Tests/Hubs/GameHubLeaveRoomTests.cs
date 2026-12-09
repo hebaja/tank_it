@@ -54,7 +54,9 @@ public sealed class GameHubLeaveRoomTests
     public async Task JoinRoom_SameColorTwice_KeepsSingleSeat()
     {
         var fixture = new HubFixture();
-        var other = fixture.CreateHub(OtherConnectionId);
+        // Same player on a second connection, as in the lobby -> game handoff.
+        var other = fixture.CreateHub(
+            OtherConnectionId, TestHubCallerContext.UserIdFor(HubFixture.DefaultConnectionId));
 
         try
         {
@@ -73,7 +75,9 @@ public sealed class GameHubLeaveRoomTests
     public async Task OnDisconnectedAsync_KeepsSeatWhenSameColorStillConnected()
     {
         var fixture = new HubFixture();
-        var other = fixture.CreateHub(OtherConnectionId);
+        // Same player on a second connection, as in the lobby -> game handoff.
+        var other = fixture.CreateHub(
+            OtherConnectionId, TestHubCallerContext.UserIdFor(HubFixture.DefaultConnectionId));
 
         try
         {

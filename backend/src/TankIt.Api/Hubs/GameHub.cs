@@ -70,6 +70,7 @@ public class GameHub : Hub<IGameClient>
             {
                 ConnectionId = Context.ConnectionId
             });
+            await BroadcastLobbyAsync(roomId);
         }
 
         await base.OnDisconnectedAsync(exception);
@@ -85,12 +86,17 @@ public class GameHub : Hub<IGameClient>
         var gameMode = GameModeExtensions.FromWireValue(mode);
         var (userId, username) = CurrentUser();
 
+        if (_rooms.TryJoin(roomId, Context.ConnectionId, color, userId, username, gameMode) is LobbyError joinError)
+            throw new HubException(joinError.ToMessage());
+
         await Groups.AddToGroupAsync(Context.ConnectionId, roomId);
-        _rooms.TrackJoin(roomId, Context.ConnectionId, color, userId, username);
         _rooms.TrackRoomCreation(roomId);
         _deathWall.EnsureStarted(roomId);
 
-        var (championship, created) = await _championships.GetOrCreateByRoomIdAsync(roomId, gameMode);
+        // A room created over REST fixed its mode; the requested one only
+        // applies to a room this join creates.
+        var (championship, created) = await _championships.GetOrCreateByRoomIdAsync(
+            roomId, _rooms.GetMode(roomId) ?? gameMode);
 
         // Upsert by user: the lobby and game connections of the same player both
         // join after the redirect. Fall back to an unclaimed seat of the same
@@ -141,6 +147,7 @@ public class GameHub : Hub<IGameClient>
             Username = username,
             ChampionshipId = championship.Id
         });
+        await BroadcastLobbyAsync(roomId);
 
         return new RoomJoinedDto
         {
@@ -151,8 +158,27 @@ public class GameHub : Hub<IGameClient>
             RandomBarrelPositions = barrels,
             RoomCreatedAt = _rooms.GetRoomCreatedAt(roomId),
             Players = players,
-            DeathWallStep = _deathWall.GetStep(roomId)
+            DeathWallStep = _deathWall.GetStep(roomId),
+            Lobby = _rooms.GetLobby(roomId)
         };
+    }
+
+    public async Task SetReady(string roomId, bool ready)
+    {
+        if (string.IsNullOrWhiteSpace(roomId))
+            throw new HubException("roomId is required");
+
+        var (userId, _) = CurrentUser();
+        if (_rooms.SetReady(roomId, userId, ready) is LobbyError error)
+            throw new HubException(error.ToMessage());
+
+        await BroadcastLobbyAsync(roomId);
+    }
+
+    private async Task BroadcastLobbyAsync(string roomId)
+    {
+        if (_rooms.GetLobby(roomId) is { } lobby)
+            await Clients.Group(roomId).LobbyUpdated(lobby);
     }
 
     // The hub requires authorization, so every caller carries a JWT whose
@@ -207,6 +233,7 @@ public class GameHub : Hub<IGameClient>
         {
             ConnectionId = Context.ConnectionId
         });
+        await BroadcastLobbyAsync(roomId);
     }
 
     private async Task<Championship?> ResolveChampionshipForLeaveAsync(string roomId, string? champId)
@@ -269,13 +296,30 @@ public class GameHub : Hub<IGameClient>
         if (championship is null)
             throw new HubException($"Championship for Room {roomId} not found");
 
-        if (_settlement.HasPending(championship.Id))
-            throw new HubException($"Match for championship {championship.Id} is still settling");
+        // The first start comes from the lobby: only the host, once everyone is
+        // ready. Later starts (restart, next championship match) come from the game.
+        var fromLobby = championship.Status == ChampionshipStatus.Pending;
+        if (fromLobby && _rooms.TryBeginStart(roomId, CurrentUser().UserId) is LobbyError startError)
+            throw new HubException(startError.ToMessage());
 
-        if (!_championships.TryStartNextMatch(championship.Id, out var match) || match is null)
-            throw new HubException($"Could not start next match for championship {championship.Id}");
+        Match? match;
+        var started = false;
+        try
+        {
+            if (_settlement.HasPending(championship.Id))
+                throw new HubException($"Match for championship {championship.Id} is still settling");
 
-        await _championships.PersistAsync(championship);
+            if (!_championships.TryStartNextMatch(championship.Id, out match) || match is null)
+                throw new HubException($"Could not start next match for championship {championship.Id}");
+
+            await _championships.PersistAsync(championship);
+            started = true;
+        }
+        finally
+        {
+            if (fromLobby)
+                _rooms.EndStart(roomId, started);
+        }
 
         var barrels = _rooms.RefreshBarrels(roomId);
         var players = _rooms.GetRoomPlayers(roomId);
