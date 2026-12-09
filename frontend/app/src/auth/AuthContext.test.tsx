@@ -172,7 +172,8 @@ describe('AuthContext boot', () => {
             ),
         ).toBeInTheDocument();
         expect(fetchMock).not.toHaveBeenCalled();
-        expect(window.location.pathname).toBe('/');
+        // A failed sign-in opens the auth screen to show the notice.
+        expect(window.location.pathname).toBe('/login');
         expect(window.location.search).toBe('');
 
         // MUI's Alert close button is labelled by `closeText` ("Close").
@@ -234,7 +235,8 @@ describe('AuthContext boot', () => {
         expect(
             await app.screen.findByText('Invalid or expired sign-in code.'),
         ).toBeInTheDocument();
-        expect(window.location.pathname).toBe('/');
+        // A failed sign-in opens the auth screen to show the notice.
+        expect(window.location.pathname).toBe('/login');
         expect(localStorage.getItem('tankit.accessToken')).toBeNull();
     });
 
