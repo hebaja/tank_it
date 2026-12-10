@@ -30,11 +30,16 @@ const phaserMock = vi.hoisted(() => {
 });
 
 vi.mock('phaser', () => phaserMock);
+vi.mock('../../net/sessionConfig', () => ({
+    sessionConfig: { roomId: 'room-1', mode: 'single' },
+}));
 
 import { Color } from '../config/color';
 import { GameEvent } from '../config/events';
 import { HUD } from '../config/layout';
 import { AmmoGauge } from './AmmoGauge';
+import { sessionConfig } from '../../net/sessionConfig';
+import type { TankScoreInfo } from '../../net/contracts';
 
 class TestEventEmitter {
     on = vi.fn();
@@ -163,4 +168,52 @@ describe('AmmoGauge', () => {
         );
         expect(scene.tweens.killTweensOf).toHaveBeenCalled();
     });
+
+    it('subscribes to championship score updates and unsubscribes on destroy', () => {
+        const { gauge, events } = createGauge();
+
+        expect(events.on).toHaveBeenCalledWith(
+            GameEvent.UpdateChampionshipSceneScore,
+            gauge.updateChampionshipScore,
+            gauge,
+        );
+
+        gauge.destroy();
+        expect(events.off).toHaveBeenCalledWith(
+            GameEvent.UpdateChampionshipSceneScore,
+            gauge.updateChampionshipScore,
+            gauge,
+        );
+    });
+
+    it('shows the championship score for its own color only', () => {
+        sessionConfig.mode = 'championship';
+        try {
+            const { gauge, quantity } = createGauge();
+
+            gauge.updateChampionshipScore([
+                score(Color.red, 5),
+                score(Color.blue, 2),
+            ]);
+            expect(quantity.setText).toHaveBeenLastCalledWith('Wx2');
+
+            quantity.setText.mockClear();
+            gauge.updateChampionshipScore([score(Color.red, 7)]);
+            expect(quantity.setText).not.toHaveBeenCalled();
+        } finally {
+            sessionConfig.mode = 'single';
+        }
+    });
 });
+
+function score(color: Color, points: number): TankScoreInfo {
+    return {
+        label: color,
+        user: 'player',
+        color,
+        score: points,
+        placement: 0,
+        isMatchWinner: false,
+        isChampionshipWinner: false,
+    };
+}
