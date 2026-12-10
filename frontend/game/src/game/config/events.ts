@@ -42,6 +42,7 @@ export const GameEvent = {
     MusicRestore: 'music_restore',
     ChangeMusicVolume: 'change_music_volume',
     ChangeSfxVolume: 'change_sfx_volume',
+    UpdateChampionshipSceneScore: 'update_championship_scene_score',
 };
 
 export type GameEventKey = (typeof GameEvent)[keyof typeof GameEvent];
