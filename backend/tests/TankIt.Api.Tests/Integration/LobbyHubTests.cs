@@ -187,7 +187,10 @@ public class LobbyHubTests : IClassFixture<AuthApiFactory>
             TaskCreationOptions.RunContinuationsAsynchronously);
         second.On<MatchStartedDto>("MatchStarted", p => secondReceived.TrySetResult(p));
 
-        await second.InvokeAsync("StartMatch", roomId, firstStatus.ChampionshipId!.Value.ToString());
+        // The first player hosts the room and starts once both are ready.
+        await first.InvokeAsync("SetReady", roomId, true);
+        await second.InvokeAsync("SetReady", roomId, true);
+        await first.InvokeAsync("StartMatch", roomId, firstStatus.ChampionshipId!.Value.ToString());
 
         var start = await firstReceived.Task.WaitAsync(EventTimeout);
         Assert.Equal(roomId, start.RoomId);

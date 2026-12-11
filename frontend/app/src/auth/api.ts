@@ -57,22 +57,22 @@ function messageFrom(data: unknown, status: number): string {
     return `Request failed (${status}).`;
 }
 
-async function post<T>(
+/** JSON request to the backend; throws ApiError on any non-2xx response. */
+export async function request<T>(
+    method: 'GET' | 'POST',
     path: string,
-    body: unknown,
-    accessToken?: string,
+    { body, accessToken }: { body?: unknown; accessToken?: string } = {},
 ): Promise<T> {
-    const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-    };
+    const headers: Record<string, string> = {};
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
 
     let res: Response;
     try {
         res = await fetch(`${API_BASE}${path}`, {
-            method: 'POST',
+            method,
             headers,
-            body: JSON.stringify(body),
+            body: body === undefined ? undefined : JSON.stringify(body),
             // The link flow sets a short-lived, HttpOnly browser-binding
             // cookie; the API uses explicit origins, never a wildcard.
             credentials: 'include',
@@ -99,6 +99,10 @@ async function post<T>(
     if (!data || typeof data !== 'object')
         throw new ApiError('Unexpected response from server.', res.status);
     return data as T;
+}
+
+function post<T>(path: string, body: unknown, accessToken?: string) {
+    return request<T>('POST', path, { body, accessToken });
 }
 
 export function register(input: RegisterInput): Promise<AuthResponse> {

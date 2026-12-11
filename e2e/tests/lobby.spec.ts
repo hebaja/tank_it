@@ -1,26 +1,54 @@
-import { expect, test } from '@playwright/test';
-import { createAccount, freshRoomId, joinRoom, openLobby } from './helpers';
+import {
+    expect,
+    test,
+    type APIRequestContext,
+    type Browser,
+    type Page,
+} from '@playwright/test';
+import {
+    chooseColor,
+    createAccount,
+    createRoom,
+    freshRoomId,
+    joinRoom,
+    openLobby,
+} from './helpers';
+
+/** Two signed-in players, each in their own browser context. */
+async function twoPlayers(
+    browser: Browser,
+    request: APIRequestContext,
+    run: (host: Page, guest: Page) => Promise<void>,
+): Promise<void> {
+    const hostContext = await browser.newContext();
+    const guestContext = await browser.newContext();
+    try {
+        const host = await hostContext.newPage();
+        const guest = await guestContext.newPage();
+        await openLobby(host, await createAccount(request));
+        await openLobby(guest, await createAccount(request));
+        await run(host, guest);
+    } finally {
+        await hostContext.close();
+        await guestContext.close();
+    }
+}
 
 test.describe('lobby', () => {
-    test('joins the default room and lists me as a player', async ({
-        page,
-        request,
-    }) => {
-        const session = await createAccount(request);
-        await openLobby(page, session);
+    test('creates a room and hosts it', async ({ page, request }) => {
+        await openLobby(page, await createAccount(request));
 
-        await joinRoom(page);
+        const roomId = await createRoom(page);
 
-        await expect(
-            page.getByRole('heading', { name: 'Room: local-dev-room' }),
-        ).toBeVisible();
-        await expect(page.getByText('Blue', { exact: true })).toBeVisible();
+        expect(roomId).toMatch(/^[A-Z2-9]{6}$/);
+        await expect(page.getByText('Host', { exact: true })).toBeVisible();
         await expect(page.getByText('you', { exact: true })).toBeVisible();
+        await expect(page.getByText('Open seat')).toHaveCount(3);
         await expect(
-            page.getByRole('button', { name: 'Join', exact: true }),
-        ).toHaveCount(0);
+            page.getByRole('button', { name: 'Start Game' }),
+        ).toBeDisabled();
         await expect(
-            page.getByRole('button', { name: 'Leave room' }),
+            page.getByText('Waiting for at least 2 players.'),
         ).toBeVisible();
     });
 
@@ -28,9 +56,8 @@ test.describe('lobby', () => {
         page,
         request,
     }) => {
-        const session = await createAccount(request);
         const roomId = freshRoomId();
-        await openLobby(page, session);
+        await openLobby(page, await createAccount(request));
 
         await joinRoom(page, { roomId, color: 'Red' });
 
@@ -41,62 +68,62 @@ test.describe('lobby', () => {
         await expect(page.getByText('you', { exact: true })).toBeVisible();
     });
 
+    test('lists an open room and joins it from the list', async ({
+        browser,
+        request,
+    }) => {
+        await twoPlayers(browser, request, async (host, guest) => {
+            const roomId = await createRoom(host, { color: 'Blue' });
+
+            // The host holds Blue, so the guest needs another color.
+            await chooseColor(guest, 'Red');
+            // The list polls; refresh so the test does not wait for it.
+            await guest.getByRole('button', { name: 'Refresh rooms' }).click();
+            await guest
+                .getByRole('button', { name: `Join room ${roomId}` })
+                .click();
+
+            await expect(
+                guest.getByRole('heading', { name: `Room: ${roomId}` }),
+            ).toBeVisible();
+            await expect(host.getByText('Red', { exact: true })).toBeVisible();
+        });
+    });
+
     test('shows a second player joining and leaving the room', async ({
         browser,
         request,
     }) => {
         const roomId = freshRoomId();
-        const hostSession = await createAccount(request);
-        const guestSession = await createAccount(request);
-
-        const hostContext = await browser.newContext();
-        const guestContext = await browser.newContext();
-        try {
-            const hostPage = await hostContext.newPage();
-            const guestPage = await guestContext.newPage();
-            await openLobby(hostPage, hostSession);
-            await openLobby(guestPage, guestSession);
-
-            await joinRoom(hostPage, { roomId, color: 'Blue' });
-            await joinRoom(guestPage, { roomId, color: 'Red' });
+        await twoPlayers(browser, request, async (host, guest) => {
+            await joinRoom(host, { roomId, color: 'Blue' });
+            await joinRoom(guest, { roomId, color: 'Red' });
 
             // The hub broadcast is what puts the guest on the host's list.
+            await expect(host.getByText('Red', { exact: true })).toBeVisible();
             await expect(
-                hostPage.getByText('Red', { exact: true }),
+                guest.getByText('Blue', { exact: true }),
             ).toBeVisible();
+            // The first player in hosts the room.
             await expect(
-                hostPage.getByText('Blue', { exact: true }),
-            ).toBeVisible();
-            await expect(
-                hostPage.getByText('you', { exact: true }),
-            ).toBeVisible();
-            await expect(
-                guestPage.getByText('Blue', { exact: true }),
-            ).toBeVisible();
+                guest.locator('li', { hasText: 'Host' }),
+            ).toContainText('Blue');
 
-            await guestPage.getByRole('button', { name: 'Leave room' }).click();
+            await guest.getByRole('button', { name: 'Leave room' }).click();
             await expect(
-                guestPage.getByRole('heading', { name: 'Ready to roll?' }),
+                guest.getByRole('heading', { name: 'Ready to roll?' }),
             ).toBeVisible();
-            await expect(
-                hostPage.getByText('Red', { exact: true }),
-            ).toHaveCount(0);
-            await expect(
-                hostPage.getByText('Blue', { exact: true }),
-            ).toBeVisible();
-        } finally {
-            await hostContext.close();
-            await guestContext.close();
-        }
+            await expect(host.getByText('Red', { exact: true })).toHaveCount(0);
+            await expect(host.getByText('Blue', { exact: true })).toBeVisible();
+        });
     });
 
     test('leaves the room and returns to the join form', async ({
         page,
         request,
     }) => {
-        const session = await createAccount(request);
         const roomId = freshRoomId();
-        await openLobby(page, session);
+        await openLobby(page, await createAccount(request));
 
         await joinRoom(page, { roomId });
         await expect(
@@ -114,23 +141,33 @@ test.describe('lobby', () => {
         await expect(page.getByText('you', { exact: true })).toHaveCount(0);
     });
 
-    test('starts the match and hands the browser to the game', async ({
-        page,
+    test('the host starts once everyone is ready and both move to the game', async ({
+        browser,
         request,
     }) => {
-        const session = await createAccount(request);
         const roomId = freshRoomId();
-        await openLobby(page, session);
+        await twoPlayers(browser, request, async (host, guest) => {
+            await joinRoom(host, { roomId, color: 'Blue' });
+            await joinRoom(guest, { roomId, color: 'Red' });
+            await expect(host.getByText('Red', { exact: true })).toBeVisible();
 
-        await joinRoom(page, { roomId });
-        await expect(
-            page.getByRole('heading', { name: `Room: ${roomId}` }),
-        ).toBeVisible();
+            // Only the host gets a start button, and it waits for everyone.
+            await expect(
+                guest.getByRole('button', { name: 'Start Game' }),
+            ).toHaveCount(0);
+            const start = host.getByRole('button', { name: 'Start Game' });
+            await host.getByRole('button', { name: "I'm ready" }).click();
+            await expect(start).toBeDisabled();
 
-        await page.getByRole('button', { name: 'Start Game' }).click();
+            await guest.getByRole('button', { name: "I'm ready" }).click();
+            await expect(start).toBeEnabled();
+            await start.click();
 
-        await page.waitForURL(
-            (url) => url.searchParams.get('roomId') === roomId,
-        );
+            for (const page of [host, guest]) {
+                await page.waitForURL(
+                    (url) => url.searchParams.get('roomId') === roomId,
+                );
+            }
+        });
     });
 });

@@ -1,5 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { freshIdentity, registerThroughUi, signIn, signOut } from './helpers';
+import {
+    freshIdentity,
+    openRegistration,
+    registerThroughUi,
+    signIn,
+    signOut,
+} from './helpers';
 
 test.describe('authentication', () => {
     test('registers a player and lands in the lobby', async ({ page }) => {
@@ -74,10 +80,7 @@ test.describe('authentication', () => {
         page,
     }) => {
         const identity = freshIdentity();
-        await page.goto('/');
-        await page
-            .getByRole('button', { name: 'Create an account', exact: true })
-            .click();
+        await openRegistration(page);
 
         await page.locator('#username').fill(identity.username);
         await page.locator('#email').fill(identity.email);

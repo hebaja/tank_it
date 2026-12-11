@@ -105,6 +105,18 @@ internal sealed class HubFixture
 
     public AppDbContext NewDbContext() => new(_dbOptions);
 
+    /// <summary>
+    /// Readies the host (<see cref="Hub"/>, the first to join) and every guest,
+    /// then has the host start the room's first match from the lobby.
+    /// </summary>
+    public async Task StartFromLobbyAsync(string championshipId, params GameHub[] guests)
+    {
+        await Hub.SetReady(DefaultRoomId, true);
+        foreach (var guest in guests)
+            await guest.SetReady(DefaultRoomId, true);
+        await Hub.StartMatch(DefaultRoomId, championshipId);
+    }
+
     public void SetupRoom(string roomId)
     {
         Clients.Setup(c => c.OthersInGroup(roomId)).Returns(Captured);

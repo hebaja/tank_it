@@ -14,6 +14,11 @@ function unexpectedFetch(url: string): never {
     throw new Error(`unexpected request: ${url}`);
 }
 
+/** Auth calls only; the lobby also lists rooms once it opens. */
+function authUrls(fetchMock: Parameters<typeof fetchUrls>[0]): string[] {
+    return fetchUrls(fetchMock).filter((url) => url.includes('/api/auth/'));
+}
+
 describe('AuthContext guest sessions', () => {
     it('creates a guest account once when an anonymous visitor plays online', async () => {
         const guest = makeAuthResponse({
@@ -23,6 +28,7 @@ describe('AuthContext guest sessions', () => {
         });
         const fetchMock = stubFetch((url) => {
             if (url.endsWith('/api/auth/guest')) return jsonResponse(guest);
+            if (url.endsWith('/api/rooms')) return jsonResponse([]);
             return unexpectedFetch(url);
         });
         const app = await renderApp();
@@ -35,8 +41,12 @@ describe('AuthContext guest sessions', () => {
         expect(
             await app.screen.findByText('brave_red_otter'),
         ).toBeInTheDocument();
-        expect(fetchUrls(fetchMock)).toEqual([`${API_ORIGIN}/api/auth/guest`]);
-        const body = requestBody(fetchMock.mock.calls[0]) as {
+        // The lobby's room list asks for a token too; one guest serves both.
+        expect(authUrls(fetchMock)).toEqual([`${API_ORIGIN}/api/auth/guest`]);
+        const guestCall = fetchMock.mock.calls.find(([url]) =>
+            String(url).endsWith('/api/auth/guest'),
+        );
+        const body = requestBody(guestCall!) as {
             username: string;
         };
         expect(body.username).toMatch(/^[a-z]+(_[a-z]+)+$/);
@@ -55,7 +65,11 @@ describe('AuthContext guest sessions', () => {
 
     it('reuses a stored guest session instead of creating another one', async () => {
         seedSession({ username: 'lucky_cat', isGuest: true });
-        const fetchMock = stubFetch(unexpectedFetch);
+        const fetchMock = stubFetch((url) =>
+            url.endsWith('/api/rooms')
+                ? jsonResponse([])
+                : unexpectedFetch(url),
+        );
         const app = await renderApp();
 
         expect(await app.screen.findByText('lucky_cat')).toBeInTheDocument();
@@ -67,8 +81,9 @@ describe('AuthContext guest sessions', () => {
         await app.user.click(
             app.screen.getByRole('button', { name: 'Online Play' }),
         );
+        await app.screen.findByText(/No open rooms right now/);
 
-        expect(fetchMock).not.toHaveBeenCalled();
+        expect(authUrls(fetchMock)).toEqual([]);
     });
 });
 

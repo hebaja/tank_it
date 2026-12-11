@@ -15,6 +15,37 @@ export interface RoomStatusPayload {
     players: PlayerInfo[];
     randomBarrelPositions: BarrelPos[];
     roomCreatedAt: number;
+    lobby?: LobbyPayload;
+}
+
+/** One seat per user, in join order. */
+export interface LobbyPlayer {
+    userId: string;
+    username: string;
+    color: string;
+    ready: boolean;
+}
+
+/** Whole pre-match room state; the hub resends it on every change. */
+export interface LobbyPayload {
+    roomId: string;
+    mode: GameMode;
+    hostUserId: string | null;
+    minPlayers: number;
+    maxPlayers: number;
+    started: boolean;
+    players: LobbyPlayer[];
+}
+
+/** A room as GET/POST /api/rooms return it. */
+export interface RoomSummary {
+    roomId: string;
+    mode: GameMode;
+    hostUsername: string;
+    playerCount: number;
+    maxPlayers: number;
+    takenColors: string[];
+    createdAt: number;
 }
 
 export interface PlayerJoinedPayload {

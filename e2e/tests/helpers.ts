@@ -27,15 +27,29 @@ export function freshIdentity(): Identity {
     };
 }
 
+/** Opens the sign-in form from the landing page's Login button. */
+export async function openSignIn(page: Page): Promise<void> {
+    await page.getByRole('button', { name: 'Login', exact: true }).click();
+    await expect(
+        page.getByRole('heading', { name: 'Welcome back' }),
+    ).toBeVisible();
+}
+
+/** Landing → Login → "Create an account": the sign-up form. */
+export async function openRegistration(page: Page): Promise<void> {
+    await page.goto('/');
+    await openSignIn(page);
+    await page
+        .getByRole('button', { name: 'Create an account', exact: true })
+        .click();
+}
+
 /** Full sign-up through the UI — the auth flow itself is under test. */
 export async function registerThroughUi(
     page: Page,
     identity: Identity,
 ): Promise<void> {
-    await page.goto('/');
-    await page
-        .getByRole('button', { name: 'Create an account', exact: true })
-        .click();
+    await openRegistration(page);
     await expect(
         page.getByRole('heading', { name: 'Create your account' }),
     ).toBeVisible();
@@ -55,9 +69,9 @@ export async function registerThroughUi(
 }
 
 export async function signOut(page: Page): Promise<void> {
-    // The shell keeps a labelled button for desktop and an icon button for
-    // mobile — both are in the DOM, so take the first one.
-    await page.getByRole('button', { name: 'Sign out' }).first().click();
+    // Signing in returns to the landing page, whose Login button turns into
+    // Logout once authenticated.
+    await page.getByRole('button', { name: 'Logout', exact: true }).click();
     await expect(page.getByText('Guest', { exact: true })).toBeVisible();
 }
 
@@ -66,6 +80,7 @@ export async function signIn(
     identifier: string,
     password: string,
 ): Promise<void> {
+    await openSignIn(page);
     await page.locator('#identifier').fill(identifier);
     await page.locator('#password').fill(password);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
@@ -121,20 +136,31 @@ export async function openLobby(
     ).toBeVisible();
 }
 
+export async function chooseColor(page: Page, color: string): Promise<void> {
+    await page.getByRole('combobox', { name: 'Tank color' }).click();
+    await page.getByRole('option', { name: color, exact: true }).click();
+}
+
+/** Joins by typing the room ID; an unknown ID creates that room. */
 export async function joinRoom(
     page: Page,
-    options: { roomId?: string; color?: string } = {},
+    options: { roomId: string; color?: string },
 ): Promise<void> {
-    if (options.roomId !== undefined) {
-        await page.locator('#room-id').fill(options.roomId);
-    }
-    if (options.color !== undefined) {
-        await page.getByRole('combobox', { name: 'Tank color' }).click();
-        await page
-            .getByRole('option', { name: options.color, exact: true })
-            .click();
-    }
+    await page.locator('#room-id').fill(options.roomId);
+    if (options.color !== undefined) await chooseColor(page, options.color);
     await page.getByRole('button', { name: 'Join', exact: true }).click();
+}
+
+/** Creates a room through POST /api/rooms and returns its server code. */
+export async function createRoom(
+    page: Page,
+    options: { color?: string } = {},
+): Promise<string> {
+    if (options.color !== undefined) await chooseColor(page, options.color);
+    await page.getByRole('button', { name: 'Create room' }).click();
+    const heading = page.getByRole('heading', { name: /^Room: / });
+    await expect(heading).toBeVisible();
+    return ((await heading.textContent()) ?? '').replace('Room: ', '');
 }
 
 /** Room IDs are unique per test so parallel workers never share a room. */
