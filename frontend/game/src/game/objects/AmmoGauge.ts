@@ -2,6 +2,8 @@ import { Display, GameObjects, Scene, Scenes } from 'phaser';
 import { Color } from '../config/color.ts';
 import { type Corner, HUD } from '../config/layout.ts';
 import { GameEvent } from '../config/events.ts';
+import { sessionConfig } from '../../net/sessionConfig.ts';
+import { TankScoreInfo } from '../../net/contracts.ts';
 
 export class AmmoGauge extends GameObjects.Container {
     private gaugeWidth: number = HUD.gaugeWidth;
@@ -14,6 +16,8 @@ export class AmmoGauge extends GameObjects.Container {
     private canFire: boolean = true;
     private counter: number = HUD.initialAmmo;
     private quantity: Phaser.GameObjects.Text;
+    private color: Color;
+    private wins?: Phaser.GameObjects.Text;
 
     static preload(scene: Scene) {
         scene.load.image('panel', 'bars/panel.png');
@@ -39,6 +43,7 @@ export class AmmoGauge extends GameObjects.Container {
         const x = screenX;
         const y = topHalf ? HUD.topMargin : bounds.height - HUD.bottomMargin;
         super(scene, x, y);
+        this.color = color;
 
         const frame = scene.add
             .nineslice(
@@ -87,13 +92,35 @@ export class AmmoGauge extends GameObjects.Container {
         this.add(this.quantity);
         this.add(projectileIcon);
         this.setDepth(HUD.depthFrame);
+
+        if (sessionConfig.mode === 'championship') {
+            this.wins = scene.add
+                .text(-HUD.iconOffsetX - 4, HUD.textOffsetY - 15, 'Wx0', {
+                    fontSize: '18px',
+                    fontFamily: 'PixelifySans-Medium',
+                })
+                .setDepth(HUD.depthFrame);
+            this.add(this.wins);
+        }
+
         scene.add.existing(this);
+
         scene.events.on(Scenes.Events.UPDATE, this.update, this);
+        scene.events.on(
+            GameEvent.UpdateChampionshipSceneScore,
+            this.updateChampionshipScore,
+            this,
+        );
     }
 
     destroy(fromScene?: boolean): void {
         const scene = this.scene;
         scene?.events.off(Scenes.Events.UPDATE, this.update, this);
+        scene?.events.off(
+            GameEvent.UpdateChampionshipSceneScore,
+            this.updateChampionshipScore,
+            this,
+        );
         this.alarmTween?.stop();
         this.rechargeTween?.stop();
         this.alarmTween = undefined;
@@ -144,6 +171,13 @@ export class AmmoGauge extends GameObjects.Container {
                 this.scene.events.emit(GameEvent.AmmoBarComplete);
             },
         });
+    }
+
+    updateChampionshipScore(tankScore: TankScoreInfo[]) {
+        if (!this.wins || !this.active) return;
+        const entry = tankScore?.find((s) => s.color === this.color);
+        if (!entry) return;
+        this.wins.setText(`Wx${entry.score ?? 0}`);
     }
 
     update() {

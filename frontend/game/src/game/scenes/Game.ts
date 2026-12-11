@@ -682,6 +682,11 @@ export class Game extends Scene {
             if (!this.isActive(color)) continue;
             this.ensureTank(color, color === sessionConfig.localColor);
         }
+        if (payload.mode === 'championship')
+            this.events.emit(
+                GameEvent.UpdateChampionshipSceneScore,
+                payload.tankScore,
+            );
     };
 
     private handleDeathWallStep = (p: DeathWallStepPayload) =>

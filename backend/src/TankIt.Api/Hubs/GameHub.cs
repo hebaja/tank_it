@@ -321,6 +321,21 @@ public class GameHub : Hub<IGameClient>
                 _rooms.EndStart(roomId, started);
         }
 
+        TankScoreInfo[] tankScore;
+        lock (championship)
+        {
+            tankScore = championship.Mode == GameMode.Championship
+                ? [.. championship.Participants.Select(p => new TankScoreInfo
+                {
+                    Label = p.TankColor,
+                    User = p.IsAi ? "AI" : p.Username ?? "player",
+                    UserId = p.UserId,
+                    Color = p.TankColor,
+                    Score = p.Points ?? 0,
+                })]
+                : [];
+        }
+
         var barrels = _rooms.RefreshBarrels(roomId);
         var players = _rooms.GetRoomPlayers(roomId);
 
@@ -334,7 +349,8 @@ public class GameHub : Hub<IGameClient>
             MatchId = match.Id,
             Players = players,
             ActiveColors = [.. match.Participants.Select(p => p.TankColor)],
-            RandomBarrelPositions = barrels
+            RandomBarrelPositions = barrels,
+            TankScore = tankScore
         });
     }
 
