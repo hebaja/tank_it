@@ -191,6 +191,10 @@ app.MapControllers();
 app.MapHub<GameHub>("/hubs/game").RequireAuthorization();
 // liveness probe, no DB hit — real check is GET /api/health.
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+// The landing app routes client-side (e.g. the OAuth return to /auth/callback),
+// so deep links have no file in wwwroot. Serve its shell for them, but keep
+// unknown /api, /hubs and /play paths as real 404s.
+app.MapFallbackToFile("{*path:nonfile:regex(^(?!(api|hubs|play)(/|$)))}", "index.html");
 
 // Apply pending EF Core migrations on boot so a fresh `make up` yields a
 // working DB without manual steps (compose no longer mounts db/init).
