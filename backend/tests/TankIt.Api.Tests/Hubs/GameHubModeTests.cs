@@ -135,13 +135,14 @@ public sealed class GameHubModeTests
     {
         var fixture = new HubFixture();
         var joined = await fixture.Hub.JoinRoom(RoomId, "blue", "championship");
-        await fixture.CreateHub(OtherConnectionId).JoinRoom(RoomId, "green", "championship");
+        var guest = fixture.CreateHub(OtherConnectionId);
+        await guest.JoinRoom(RoomId, "green", "championship");
 
         var championship = await fixture.Championships.GetAsync(joined.ChampionshipId!.Value);
         Assert.NotNull(championship);
         championship!.Participants.Single(p => p.TankColor == "blue").Points = 3;
 
-        await fixture.Hub.StartMatch(RoomId, joined.ChampionshipId!.Value.ToString());
+        await fixture.StartFromLobbyAsync(joined.ChampionshipId!.Value.ToString(), guest);
 
         var started = Assert.Single(fixture.Captured.MatchStarts);
         Assert.Equal(2, started.TankScore.Length);
@@ -156,8 +157,10 @@ public sealed class GameHubModeTests
     {
         var fixture = new HubFixture();
         var joined = await fixture.Hub.JoinRoom(RoomId, "blue", "single");
+        var guest = fixture.CreateHub(OtherConnectionId);
+        await guest.JoinRoom(RoomId, "green", "single");
 
-        await fixture.Hub.StartMatch(RoomId, joined.ChampionshipId!.Value.ToString());
+        await fixture.StartFromLobbyAsync(joined.ChampionshipId!.Value.ToString(), guest);
 
         var started = Assert.Single(fixture.Captured.MatchStarts);
         Assert.Empty(started.TankScore);
