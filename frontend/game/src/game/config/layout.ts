@@ -1,3 +1,4 @@
+import { sessionConfig } from '../../net/sessionConfig';
 import { Color } from './color';
 
 export type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
@@ -27,7 +28,7 @@ export const HUD = {
     depthFrame: 100,
 
     topMargin: 64,
-    bottomMargin: 32,
+    bottomMargin: sessionConfig.mode === 'championship' ? 64 : 32,
 };
 
 export const SPAWN_CORNERS: Record<Color, Corner> = {

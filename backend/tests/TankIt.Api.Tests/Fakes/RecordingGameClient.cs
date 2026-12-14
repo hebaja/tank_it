@@ -8,8 +8,11 @@ internal sealed class RecordingGameClient : IGameClient
     public List<TankMoveRequest> TankMoves { get; } = [];
     public List<PlayerJoinedDto> PlayerJoins { get; } = [];
     public List<PlayerLeftDto> PlayerLeaves { get; } = [];
+    public List<LobbyDto> LobbyUpdates { get; } = [];
     public List<MatchStartedDto> MatchStarts { get; } = [];
-    public List<TankPlacementRequest> MatchEnds { get; } = [];
+    public List<ChampionshipMatchInfoDto> MatchEnds { get; } = [];
+    public List<ChampionshipFinishDto> ChampionshipFinishes { get; } = [];
+    public List<MatchEndRequest> RequestedMatchEnds { get; } = [];
     public List<DeathWallStepDto> DeathWallSteps { get; } = [];
     public List<BlockDestroyRequest> BlockDestroys { get; } = [];
     public List<BarrelDestroyRequest> BarrelDestroys { get; } = [];
@@ -17,6 +20,7 @@ internal sealed class RecordingGameClient : IGameClient
     public List<ProjectileFireRequest> ProjectileFires { get; } = [];
     public List<ProjectileFireRequest> ProjectileDestroys { get; } = [];
     public List<ProjectilesCollideRequest> ProjectileCollisions { get; } = [];
+    public List<ProjectileFireFailRequest> ProjectileFireFails { get; } = [];
 
     public Task TankMoved(TankMoveRequest payload)
     {
@@ -36,15 +40,33 @@ internal sealed class RecordingGameClient : IGameClient
         return Task.CompletedTask;
     }
 
+    public Task LobbyUpdated(LobbyDto payload)
+    {
+        LobbyUpdates.Add(payload);
+        return Task.CompletedTask;
+    }
+
     public Task MatchStarted(MatchStartedDto payload)
     {
         MatchStarts.Add(payload);
         return Task.CompletedTask;
     }
 
-    public Task GameEnded(TankPlacementRequest payload)
+    public Task MatchEnded(ChampionshipMatchInfoDto payload)
     {
         MatchEnds.Add(payload);
+        return Task.CompletedTask;
+    }
+
+    public Task ChampionshipFinished(ChampionshipFinishDto payload)
+    {
+        ChampionshipFinishes.Add(payload);
+        return Task.CompletedTask;
+    }
+
+    public Task MatchEnded(MatchEndRequest payload)
+    {
+        RequestedMatchEnds.Add(payload);
         return Task.CompletedTask;
     }
 
@@ -87,6 +109,12 @@ internal sealed class RecordingGameClient : IGameClient
     public Task ProjectilesCollided(ProjectilesCollideRequest payload)
     {
         ProjectileCollisions.Add(payload);
+        return Task.CompletedTask;
+    }
+
+    public Task ProjectileFireFailed(ProjectileFireFailRequest payload)
+    {
+        ProjectileFireFails.Add(payload);
         return Task.CompletedTask;
     }
 }

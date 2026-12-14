@@ -1,24 +1,36 @@
 import { Scene, Sound } from 'phaser';
 import { GameEvent } from '../config/events';
+import { GAME_CONFIG } from '../config/game';
 
 export const MUSIC_TRACKS = ['track01', 'track02', 'track03'] as const;
-export const MUSIC_VOLUME = 0.15;
+export const MUSIC_VOLUME = GAME_CONFIG.music.volume;
+export const SFX_VOLUME = GAME_CONFIG.sfx.volume;
 export type MusicTrack = (typeof MUSIC_TRACKS)[number];
+type MusicSound = Phaser.Sound.WebAudioSound | Phaser.Sound.HTML5AudioSound;
+
+const FIRE_FAIL_GAIN = 0.25;
+const DANGER_WARNING_GAIN = 0.5;
 
 export class SoundManager {
     private scene: Scene;
-    private warning?: Phaser.Sound.BaseSound;
+    private warning?: MusicSound;
     private warningTimer: Phaser.Time.TimerEvent | undefined;
-    private musicIntro?: Phaser.Sound.BaseSound;
-    private musicLoop?: Phaser.Sound.BaseSound;
+    private musicIntro?: MusicSound;
+    private musicLoop?: MusicSound;
     private musicTrack: MusicTrack;
     private isDestroyed: boolean = false;
+    private musicVolume: number = MUSIC_VOLUME;
+    private sfxVolume: number = SFX_VOLUME;
+    private musicDucked: boolean = false;
 
-    static pickMusicTrack() {
-        return MUSIC_TRACKS[Math.floor(Math.random() * MUSIC_TRACKS.length)];
+    static pickMusicTrack(exclude?: MusicTrack) {
+        const tracks = exclude
+            ? MUSIC_TRACKS.filter((track) => track !== exclude)
+            : MUSIC_TRACKS;
+        return tracks[Math.floor(Math.random() * tracks.length)];
     }
 
-    static preload(scene: Scene, musicTrack: MusicTrack) {
+    static preload(scene: Scene) {
         scene.load.audio('tank-fire', [
             'sounds/sfx/tank_fire.ogg',
             'sounds/sfx/tank_fire.mp3',
@@ -59,13 +71,29 @@ export class SoundManager {
             'sounds/sfx/ammo_bar_complete.ogg',
             'sounds/sfx/ammo_bar_complete.mp3',
         ]);
-        scene.load.audio(`music-${musicTrack}-intro`, [
-            `sounds/music/${musicTrack}_intro.ogg`,
-            `sounds/music/${musicTrack}_intro.mp3`,
+        scene.load.audio(`music-track01-intro`, [
+            `sounds/music/track01_intro.ogg`,
+            `sounds/music/track01_intro.mp3`,
         ]);
-        scene.load.audio(`music-${musicTrack}-loop`, [
-            `sounds/music/${musicTrack}_loop.ogg`,
-            `sounds/music/${musicTrack}_loop.mp3`,
+        scene.load.audio(`music-track01-loop`, [
+            `sounds/music/track01_loop.ogg`,
+            `sounds/music/track01_loop.mp3`,
+        ]);
+        scene.load.audio(`music-track02-intro`, [
+            `sounds/music/track02_intro.ogg`,
+            `sounds/music/track02_intro.mp3`,
+        ]);
+        scene.load.audio(`music-track02-loop`, [
+            `sounds/music/track02_loop.ogg`,
+            `sounds/music/track02_loop.mp3`,
+        ]);
+        scene.load.audio(`music-track03-intro`, [
+            `sounds/music/track03_intro.ogg`,
+            `sounds/music/track03_intro.mp3`,
+        ]);
+        scene.load.audio(`music-track03-loop`, [
+            `sounds/music/track03_loop.ogg`,
+            `sounds/music/track03_loop.mp3`,
         ]);
     }
 
@@ -75,17 +103,17 @@ export class SoundManager {
         this.startMusic();
 
         this.scene.events.on(
-            GameEvent.ProjectileFire,
+            GameEvent.ProjectileFireSfx,
             this.handleProjectileFired,
             this,
         );
         this.scene.events.on(
-            GameEvent.BlockDestroy,
+            GameEvent.BlockDestroySfx,
             this.handleBlockDestroy,
             this,
         );
         this.scene.events.on(
-            GameEvent.BarrelDestroy,
+            GameEvent.BarrelDestroySfx,
             this.handleBarrelDestroy,
             this,
         );
@@ -95,7 +123,7 @@ export class SoundManager {
             this,
         );
         this.scene.events.on(
-            GameEvent.TankDestroy,
+            GameEvent.TankDestroySfx,
             this.handleTankDestroy,
             this,
         );
@@ -134,52 +162,74 @@ export class SoundManager {
             this.handleProjectileHitProjectile,
             this,
         );
+        this.scene.events.on(
+            GameEvent.ChangeMusicVolume,
+            this.handleChangeMusicVolume,
+            this,
+        );
+        this.scene.events.on(
+            GameEvent.ChangeSfxVolume,
+            this.handleChangeSfxVolume,
+            this,
+        );
+        this.scene.events.on(GameEvent.MusicDuck, this.duckMusic, this);
+        this.scene.events.on(GameEvent.MusicRestore, this.restoreMusic, this);
     }
 
     handleProjectileFired() {
-        this.play('tank-fire', { volume: 0.4 });
+        this.playSfx('tank-fire');
     }
 
     handleBlockDestroy() {
-        this.play('block-destroy', { volume: 0.4 });
+        this.playSfx('block-destroy');
     }
 
     handleBarrelDestroy() {
-        this.play('barrel-destroy', { volume: 0.4 });
+        this.playSfx('barrel-destroy');
     }
 
     handleGrayExplosion() {
-        this.play('gray-explosion', { volume: 0.4 });
+        this.playSfx('gray-explosion');
     }
 
     handleTankDestroy() {
-        this.play('tank-destroy', { volume: 0.4 });
+        this.playSfx('tank-destroy');
     }
 
     handleProjectileFireFail() {
-        this.play('tank-fire-fail', { volume: 0.1 });
+        this.playSfx('tank-fire-fail', FIRE_FAIL_GAIN);
     }
 
     handleDeathWallDestroy() {
-        this.play('death-wall-explode', { volume: 0.4 });
+        this.playSfx('death-wall-explode');
     }
 
     handleOptionSelect() {
-        this.play('option-select', { volume: 0.4 });
+        this.playSfx('option-select');
     }
 
     handleAmmoBarComplete() {
-        this.play('ammo-bar-complete', { volume: 0.4 });
+        this.playSfx('ammo-bar-complete');
     }
 
     handleProjectileHitProjectile() {
-        this.play('gray-explosion', { volume: 0.4 });
+        this.playSfx('gray-explosion');
+    }
+
+    handleChangeMusicVolume(volume: number) {
+        this.musicVolume = this.clampVolume(volume);
+        this.applyMusicVolume();
+    }
+
+    handleChangeSfxVolume(volume: number) {
+        this.sfxVolume = this.clampVolume(volume);
+        this.warning?.setVolume(this.sfxVolume * DANGER_WARNING_GAIN);
     }
 
     handleDangerWarning() {
         this.warning ??= this.scene.sound.add('danger-warning', {
-            volume: 0.2,
-        });
+            volume: this.sfxVolume * DANGER_WARNING_GAIN,
+        }) as MusicSound;
         if (this.warningTimer) return;
         this.warningTimer = this.scene.time.addEvent({
             delay: 1500,
@@ -198,8 +248,21 @@ export class SoundManager {
         this.warning = undefined;
     }
 
-    private play(key: string, config?: Phaser.Types.Sound.SoundConfig) {
-        if (this.canPlay()) this.scene.sound.play(key, config);
+    private playSfx(key: string, gain: number = 1) {
+        if (this.isDestroyed) return;
+        if (!this.canPlay()) return;
+
+        this.scene.sound.play(key, {
+            volume: this.sfxVolume * gain,
+        });
+    }
+
+    private clampVolume(volume: number) {
+        return Math.min(1, Math.max(0, volume));
+    }
+
+    private get currentMusicVolume() {
+        return this.musicDucked ? this.musicVolume / 2 : this.musicVolume;
     }
 
     private canPlay() {
@@ -219,12 +282,12 @@ export class SoundManager {
         const loopKey = `music-${this.musicTrack}-loop`;
 
         this.musicIntro = this.scene.sound.add(introKey, {
-            volume: MUSIC_VOLUME,
-        });
+            volume: this.currentMusicVolume,
+        }) as MusicSound;
         this.musicLoop = this.scene.sound.add(loopKey, {
-            volume: MUSIC_VOLUME,
+            volume: this.currentMusicVolume,
             loop: true,
-        });
+        }) as MusicSound;
 
         this.musicIntro.once(Sound.Events.COMPLETE, this.startMusicLoop, this);
         this.musicIntro.play();
@@ -235,21 +298,39 @@ export class SoundManager {
         this.musicLoop?.play();
     }
 
+    duckMusic() {
+        this.musicDucked = true;
+        this.applyMusicVolume();
+    }
+
+    restoreMusic() {
+        this.musicDucked = false;
+        this.applyMusicVolume();
+    }
+
+    private applyMusicVolume() {
+        if (this.isDestroyed) return;
+
+        const volume = this.currentMusicVolume;
+        this.musicIntro?.setVolume(volume);
+        this.musicLoop?.setVolume(volume);
+    }
+
     destroy() {
         this.isDestroyed = true;
 
         this.scene.events.off(
-            GameEvent.ProjectileFire,
+            GameEvent.ProjectileFireSfx,
             this.handleProjectileFired,
             this,
         );
         this.scene.events.off(
-            GameEvent.BlockDestroy,
+            GameEvent.BlockDestroySfx,
             this.handleBlockDestroy,
             this,
         );
         this.scene.events.off(
-            GameEvent.BarrelDestroy,
+            GameEvent.BarrelDestroySfx,
             this.handleBarrelDestroy,
             this,
         );
@@ -259,7 +340,7 @@ export class SoundManager {
             this,
         );
         this.scene.events.off(
-            GameEvent.TankDestroy,
+            GameEvent.TankDestroySfx,
             this.handleTankDestroy,
             this,
         );
@@ -298,9 +379,41 @@ export class SoundManager {
             this.handleProjectileHitProjectile,
             this,
         );
+        this.scene.events.off(
+            GameEvent.ChangeMusicVolume,
+            this.handleChangeMusicVolume,
+            this,
+        );
+        this.scene.events.off(
+            GameEvent.ChangeSfxVolume,
+            this.handleChangeSfxVolume,
+            this,
+        );
+        this.scene.events.off(GameEvent.MusicDuck, this.duckMusic, this);
+        this.scene.events.off(GameEvent.MusicRestore, this.restoreMusic, this);
         this.musicIntro?.off(Sound.Events.COMPLETE, this.startMusicLoop, this);
         this.musicIntro?.destroy();
         this.musicLoop?.destroy();
+        this.musicIntro = undefined;
+        this.musicLoop = undefined;
+    }
+
+    changeMusic(musicTrack: MusicTrack) {
+        if (this.isDestroyed || this.musicTrack === musicTrack) return;
+
+        this.stopMusic();
+        this.musicTrack = musicTrack;
+        this.startMusic();
+    }
+
+    private stopMusic() {
+        this.musicIntro?.off(Sound.Events.COMPLETE, this.startMusicLoop, this);
+        this.musicIntro?.stop();
+        this.musicIntro?.destroy();
+
+        this.musicLoop?.stop();
+        this.musicLoop?.destroy();
+
         this.musicIntro = undefined;
         this.musicLoop = undefined;
     }

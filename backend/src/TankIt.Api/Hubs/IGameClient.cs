@@ -7,8 +7,9 @@ public interface IGameClient
     Task TankMoved(TankMoveRequest payload);
     Task PlayerJoined(PlayerJoinedDto payload);
     Task PlayerLeft(PlayerLeftDto payload);
+    Task LobbyUpdated(LobbyDto payload);
     Task MatchStarted(MatchStartedDto payload);
-    Task GameEnded(TankPlacementRequest payload);
+    Task MatchEnded(ChampionshipMatchInfoDto payload);
     Task DeathWallStep(DeathWallStepDto payload);
     Task BlockDestroyed(BlockDestroyRequest destroy);
     Task BarrelDestroyed(BarrelDestroyRequest payload);
@@ -16,4 +17,6 @@ public interface IGameClient
     Task ProjectileFired(ProjectileFireRequest payload);
     Task ProjectileDestroyed(ProjectileFireRequest payload);
     Task ProjectilesCollided(ProjectilesCollideRequest payload);
+    Task ChampionshipFinished(ChampionshipFinishDto payload);
+    Task ProjectileFireFailed(ProjectileFireFailRequest payload);
 }

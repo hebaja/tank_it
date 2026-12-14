@@ -4,4 +4,6 @@ public sealed class PlayerInfo
 {
     public string ConnectionId { get; init; } = "";
     public string Color { get; init; } = "";
+    public Guid UserId { get; init; }
+    public string Username { get; init; } = "";
 }

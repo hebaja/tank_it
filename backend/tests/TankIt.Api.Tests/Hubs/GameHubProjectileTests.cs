@@ -69,18 +69,12 @@ public sealed class GameHubProjectileTests
     }
 
     [Fact]
-    public async Task ProjectilesCollide_ExcludesBothProjectileOwners()
+    public async Task ProjectilesCollide_BroadcastsToWholeRoomIncludingOwners()
     {
         var fixture = new HubFixture();
         fixture.Rooms.TrackJoin(RoomId, "connection-a", "blue");
         fixture.Rooms.TrackJoin(RoomId, "connection-b", "red");
         fixture.Rooms.TrackJoin(RoomId, "connection-c", "green");
-
-        IReadOnlyList<string>? excluded = null;
-        fixture.Clients
-            .Setup(c => c.GroupExcept(RoomId, It.IsAny<IReadOnlyList<string>>()))
-            .Callback<string, IReadOnlyList<string>>((_, ids) => excluded = ids)
-            .Returns(fixture.Captured);
 
         var payload = NewCollision(
             NewProjectile("blue", "projectile-a"),
@@ -89,27 +83,20 @@ public sealed class GameHubProjectileTests
 
         await fixture.Hub.ProjectilesCollide(payload);
 
-        Assert.NotNull(excluded);
-        Assert.Equal(2, excluded.Count);
-        Assert.Contains("connection-a", excluded);
-        Assert.Contains("connection-b", excluded);
-        Assert.DoesNotContain("connection-c", excluded);
         Assert.Same(payload, Assert.Single(fixture.Captured.ProjectileCollisions));
+        fixture.Clients.Verify(c => c.Group(RoomId), Times.Once);
+        fixture.Clients.Verify(
+            c => c.GroupExcept(It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>()),
+            Times.Never);
     }
 
     [Fact]
-    public async Task ProjectilesCollide_DoesNotExcludePlayersFromOtherRooms()
+    public async Task ProjectilesCollide_DoesNotBroadcastToPlayersFromOtherRooms()
     {
         var fixture = new HubFixture();
         fixture.Rooms.TrackJoin(RoomId, "connection-a", "blue");
         fixture.Rooms.TrackJoin(RoomId, "connection-b", "red");
         fixture.Rooms.TrackJoin("room-2", "connection-other", "green");
-
-        IReadOnlyList<string>? excluded = null;
-        fixture.Clients
-            .Setup(c => c.GroupExcept(RoomId, It.IsAny<IReadOnlyList<string>>()))
-            .Callback<string, IReadOnlyList<string>>((_, ids) => excluded = ids)
-            .Returns(fixture.Captured);
 
         await fixture.Hub.ProjectilesCollide(
             NewCollision(
@@ -118,33 +105,26 @@ public sealed class GameHubProjectileTests
             )
         );
 
-        Assert.NotNull(excluded);
-        Assert.DoesNotContain("connection-other", excluded);
+        fixture.Clients.Verify(c => c.Group(RoomId), Times.Once);
+        fixture.Clients.Verify(c => c.Group("room-2"), Times.Never);
     }
 
     [Fact]
-    public async Task ProjectilesCollide_ExcludesDuplicateColorsOnce()
+    public async Task ProjectilesCollide_BroadcastsOnceWithDuplicateColors()
     {
         var fixture = new HubFixture();
         fixture.Rooms.TrackJoin(RoomId, "connection-a", "blue");
         fixture.Rooms.TrackJoin(RoomId, "connection-b", "blue");
 
-        IReadOnlyList<string>? excluded = null;
-        fixture.Clients
-            .Setup(c => c.GroupExcept(RoomId, It.IsAny<IReadOnlyList<string>>()))
-            .Callback<string, IReadOnlyList<string>>((_, ids) => excluded = ids)
-            .Returns(fixture.Captured);
-
-        await fixture.Hub.ProjectilesCollide(
-            NewCollision(
-                NewProjectile("blue", "projectile-a"),
-                NewProjectile("blue", "projectile-b")
-            )
+        var payload = NewCollision(
+            NewProjectile("blue", "projectile-a"),
+            NewProjectile("blue", "projectile-b")
         );
 
-        Assert.NotNull(excluded);
-        Assert.Equal(2, excluded.Count);
-        Assert.Equal(excluded.Count, excluded.Distinct().Count());
+        await fixture.Hub.ProjectilesCollide(payload);
+
+        Assert.Same(payload, Assert.Single(fixture.Captured.ProjectileCollisions));
+        fixture.Clients.Verify(c => c.Group(RoomId), Times.Once);
     }
 
     [Theory]
@@ -171,6 +151,42 @@ public sealed class GameHubProjectileTests
         );
 
         await Assert.ThrowsAsync<HubException>(() => fixture.Hub.ProjectilesCollide(payload));
+    }
+
+    [Fact]
+    public async Task ProjectileFireFail_BroadcastsToOtherPlayersInRoom()
+    {
+        var fixture = new HubFixture();
+        var payload = new ProjectileFireFailRequest { RoomId = RoomId, Color = "blue" };
+
+        await fixture.Hub.ProjectileFireFail(payload);
+
+        Assert.Same(payload, Assert.Single(fixture.Captured.ProjectileFireFails));
+        fixture.Clients.Verify(c => c.OthersInGroup(RoomId), Times.Once);
+    }
+
+    [Fact]
+    public async Task ProjectileFireFail_DoesNotBroadcastToCaller()
+    {
+        var fixture = new HubFixture();
+        var payload = new ProjectileFireFailRequest { RoomId = RoomId, Color = "blue" };
+
+        await fixture.Hub.ProjectileFireFail(payload);
+
+        fixture.Clients.Verify(c => c.Group(It.IsAny<string>()), Times.Never);
+        fixture.Clients.Verify(c => c.All, Times.Never);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public async Task ProjectileFireFail_RejectsMissingRoom(string roomId)
+    {
+        var fixture = new HubFixture();
+        var payload = new ProjectileFireFailRequest { RoomId = roomId, Color = "blue" };
+
+        await Assert.ThrowsAsync<HubException>(() => fixture.Hub.ProjectileFireFail(payload));
+        Assert.Empty(fixture.Captured.ProjectileFireFails);
     }
 
     private static ProjectileFireRequest NewProjectile(

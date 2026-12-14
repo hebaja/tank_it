@@ -1,6 +1,7 @@
 import { Physics, Scene, Tilemaps } from 'phaser';
 import { GAME_CONFIG } from '../config/game';
 import { GameEvent } from '../config/events';
+import { Projectile } from '../objects/Projectile';
 
 const DEATH_WALL_RINGS = 6; // must match DeathWallTimer.MaxStep on backend
 
@@ -12,12 +13,16 @@ export class DeathWallManager {
     private dangerLayer: Tilemaps.TilemapLayer | Tilemaps.TilemapGPULayer;
     private effect: Phaser.Tweens.Tween[] = [];
     private destroyed: Set<Tilemaps.Tile> = new Set();
+    private readonly dangerIndex: number;
+    private generation: number = 0;
 
     constructor(
         scene: Scene,
         map: Tilemaps.Tilemap,
         tankGroup: Physics.Arcade.Group,
+        projectileGroup: Physics.Arcade.Group,
         initialStep: number = -1,
+        private readonly onProjectileDestroyed: (proj: Projectile) => void,
     ) {
         this.scene = scene;
         const dangerTileset = map.addTilesetImage(
@@ -31,8 +36,18 @@ export class DeathWallManager {
             .setDepth(GAME_CONFIG.depth.dangerLayer);
         this.ringEnd = this.dangerLayer.width / 64 - 1;
         this.dangerLayer.forEachTile((tile) => tile.setAlpha(0.0));
+        this.dangerIndex = this.destroyedIndex - 1;
 
         scene.physics.add.collider(this.dangerLayer, tankGroup);
+        scene.physics.add.collider(this.dangerLayer, projectileGroup, (p) => {
+            const proj = p as Projectile;
+            scene.events.emit(GameEvent.Explosion, {
+                x: proj.x,
+                y: proj.y,
+                type: GameEvent.Explosion,
+            });
+            this.onProjectileDestroyed(proj);
+        });
 
         if (initialStep >= 0) this.catchUp(initialStep);
     }
@@ -64,6 +79,18 @@ export class DeathWallManager {
         this.effect = [];
     }
 
+    isWallNear(x: number, y: number, pad = 8): boolean {
+        return (
+            this.dangerLayer.getTilesWithinWorldXY(
+                x - pad,
+                y - pad,
+                pad * 2,
+                pad * 2,
+                { isColliding: true },
+            ).length > 0
+        );
+    }
+
     private catchUp(step: number) {
         for (let ring = 0; ring < Math.min(step, DEATH_WALL_RINGS); ring++)
             this.forEachRingTile(ring, (tile) => this.markDestroyed(tile));
@@ -76,6 +103,7 @@ export class DeathWallManager {
 
     private explodeWarned(onDone?: () => void) {
         const tweens = this.effect;
+        const generation = this.generation;
         let pending = tweens.length;
 
         if (tweens.length > 0)
@@ -87,12 +115,16 @@ export class DeathWallManager {
             effect.remove();
             tile.setAlpha(0.0);
 
-            this.scene.events.emit(GameEvent.TileDestroy, tile);
+            this.scene.events.emit(GameEvent.TileDestroy, {
+                tile,
+                step: this.step,
+            });
             this.scene.events.emit(GameEvent.Explosion, {
                 x: tile.pixelX + tile.width / 2,
                 y: tile.pixelY + tile.width / 2,
                 type: GameEvent.Explosion,
                 onComplete: () => {
+                    if (generation !== this.generation) return;
                     this.markDestroyed(tile);
                     if (--pending === 0) onDone?.();
                 },
@@ -138,5 +170,28 @@ export class DeathWallManager {
                 repeat: -1,
             }),
         );
+    }
+
+    private stopEffects(): void {
+        this.effect.forEach((e) => {
+            e.stop();
+            e.remove();
+        });
+        this.effect = [];
+    }
+
+    reset(initialStep: number = -1) {
+        this.generation++;
+        this.stopEffects();
+        this.destroyed.clear();
+        this.step = -1;
+
+        this.scene.events.emit(GameEvent.DangerWarningFinish);
+        this.dangerLayer.forEachTile((tile) => {
+            tile.index = this.dangerIndex;
+            tile.setCollision(false);
+            tile.setAlpha(0);
+        });
+        if (initialStep >= 0) this.catchUp(initialStep);
     }
 }

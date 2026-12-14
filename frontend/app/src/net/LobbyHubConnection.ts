@@ -1,20 +1,30 @@
 import * as signalR from '@microsoft/signalr';
 import {
+    GameMode,
     GameStartedPayload,
+    LobbyPayload,
     PlayerJoinedPayload,
     PlayerLeftPayload,
     RoomStatusPayload,
 } from './contracts';
 
-const DEFAULT_HUB_URL = 'http://localhost:8080/hubs/game';
+const DEFAULT_HUB_URL =
+    import.meta.env.VITE_HUB_URL ?? 'http://localhost:8080/hubs/game';
 
 export class LobbyHubConnection {
     private conn: signalR.HubConnection;
     private started: Promise<void> | null = null;
 
-    constructor(hubUrl: string = DEFAULT_HUB_URL) {
+    /**
+     * @param accessTokenFactory Called on every (re)connect; the hub requires
+     * a JWT (registered or guest account).
+     */
+    constructor(
+        hubUrl: string = DEFAULT_HUB_URL,
+        accessTokenFactory?: () => string | Promise<string>,
+    ) {
         this.conn = new signalR.HubConnectionBuilder()
-            .withUrl(hubUrl)
+            .withUrl(hubUrl, accessTokenFactory ? { accessTokenFactory } : {})
             .withAutomaticReconnect()
             .build();
     }
@@ -29,20 +39,37 @@ export class LobbyHubConnection {
         await this.conn.stop();
     }
 
-    async joinRoom(roomId: string, color: string): Promise<RoomStatusPayload> {
+    async joinRoom(
+        roomId: string,
+        color: string,
+        mode: GameMode,
+    ): Promise<RoomStatusPayload> {
         return await this.conn.invoke<RoomStatusPayload>(
             'JoinRoom',
             roomId,
             color,
+            mode,
         );
     }
 
-    async leaveRoom(roomId: string): Promise<void> {
-        await this.conn.invoke('LeaveRoom', roomId);
+    async leaveRoom(roomId: string, champId?: string): Promise<void> {
+        await this.conn.invoke('LeaveRoom', roomId, champId ?? '');
     }
 
-    async startMatch(roomId: string): Promise<void> {
-        await this.conn.invoke('StartMatch', roomId);
+    async startMatch(roomId: string, champId: string): Promise<void> {
+        await this.conn.invoke('StartMatch', roomId, champId);
+    }
+
+    async setReady(roomId: string, ready: boolean): Promise<void> {
+        await this.conn.invoke('SetReady', roomId, ready);
+    }
+
+    onLobbyUpdated(cb: (p: LobbyPayload) => void): void {
+        this.conn.on('LobbyUpdated', cb);
+    }
+
+    offLobbyUpdated(cb: (p: LobbyPayload) => void): void {
+        this.conn.off('LobbyUpdated', cb);
     }
 
     onPlayerJoined(cb: (p: PlayerJoinedPayload) => void): void {

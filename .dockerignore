@@ -1,0 +1,32 @@
+# Keep the build context small (node_modules alone is ~400 MB).
+.git
+.github
+.husky
+.vscode
+.idea
+.DS_Store
+
+node_modules
+**/node_modules
+**/dist
+**/dist-ssr
+**/bin
+**/obj
+
+.env
+.env.*
+!.env.example
+
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+docs
+# The landing build bundles the T&C markdown at build time.
+!docs/terms-and-conditions.md
+README.md
+LICENSE
+THIRD_PARTY_ASSETS.md
+PROPOSAL.pdf

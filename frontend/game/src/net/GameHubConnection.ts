@@ -2,27 +2,40 @@ import * as signalR from '@microsoft/signalr';
 import type {
     BarrelDestroyPayload,
     BlockDestroyPayload,
+    ChampionshipFinishedPayload,
     DeathWallStepPayload,
+    GameMode,
     MatchEndPayload,
+    MatchEndedPayload,
     MatchStartedPayload,
+    PlayerJoinedPayload,
     ProjectilePayload,
     ProjectilesCollidePayload,
     RoomJoinedPayload,
     TankDestroyPayload,
+    TankInfoPayload,
     TankMovePayload,
     TankMovedPayload,
 } from './contracts';
 
-const DEFAULT_HUB_URL = 'http://localhost:8080/hubs/game';
+const DEFAULT_HUB_URL =
+    import.meta.env.VITE_HUB_URL ?? 'http://localhost:8080/hubs/game';
 
 export class GameHubConnection {
     private conn: signalR.HubConnection;
     private started: Promise<void> | null = null;
     private connectionId: string | null = null;
 
-    constructor(hubUrl: string = DEFAULT_HUB_URL) {
+    /**
+     * @param accessTokenFactory Called on every (re)connect; the hub requires
+     * a JWT (registered or guest account).
+     */
+    constructor(
+        hubUrl: string = DEFAULT_HUB_URL,
+        accessTokenFactory?: () => string | Promise<string>,
+    ) {
         this.conn = new signalR.HubConnectionBuilder()
-            .withUrl(hubUrl)
+            .withUrl(hubUrl, accessTokenFactory ? { accessTokenFactory } : {})
             .withAutomaticReconnect()
             .build();
     }
@@ -41,17 +54,26 @@ export class GameHubConnection {
         await this.conn.stop();
     }
 
-    async joinRoom(roomId: string, color: string): Promise<RoomJoinedPayload> {
+    async joinRoom(
+        roomId: string,
+        color: string,
+        mode: GameMode,
+    ): Promise<RoomJoinedPayload> {
         const joined = await this.conn.invoke<RoomJoinedPayload>(
             'JoinRoom',
             roomId,
             color,
+            mode,
         );
         this.connectionId = joined.connectionId;
         return joined;
     }
-    async leaveRoom(roomId: string): Promise<void> {
-        await this.conn.invoke('LeaveRoom', roomId);
+    async leaveRoom(roomId: string, champId?: string): Promise<void> {
+        await this.conn.invoke('LeaveRoom', roomId, champId ?? '');
+    }
+
+    async finishChampionship(roomId: string): Promise<void> {
+        await this.conn.invoke('FinishChampionship', roomId);
     }
 
     sendTankMove(payload: TankMovePayload): void {
@@ -72,10 +94,10 @@ export class GameHubConnection {
             );
     }
 
-    sendStartMatch(roomId: string): void {
+    sendStartMatch(roomId: string, champId?: string): void {
         if (this.conn.state !== signalR.HubConnectionState.Connected) return;
         this.conn
-            .send('StartMatch', roomId)
+            .send('StartMatch', roomId, champId)
             .catch((err) =>
                 console.warn('[GameHubConnection] StartMatch send failed', err),
             );
@@ -153,6 +175,27 @@ export class GameHubConnection {
             );
     }
 
+    sendChampNextMatchRequested(roomId: string, champId?: string): void {
+        if (this.conn.state !== signalR.HubConnectionState.Connected) return;
+        this.conn
+            .send('StartMatch', roomId, champId)
+            .catch((err) =>
+                console.warn('[GameHubConnection] StartMatch send failed', err),
+            );
+    }
+
+    sendProjectileFireFail(payload: TankInfoPayload): void {
+        if (this.conn.state !== signalR.HubConnectionState.Connected) return;
+        this.conn
+            .send('ProjectileFireFail', payload)
+            .catch((err) =>
+                console.warn(
+                    '[GameHubConnection] ProjectileFireFail send failed',
+                    err,
+                ),
+            );
+    }
+
     onTankMoved(cb: (p: TankMovedPayload) => void): void {
         this.conn.on('TankMoved', cb);
     }
@@ -206,6 +249,32 @@ export class GameHubConnection {
     }
     offProjectilesCollided(cb: (p: ProjectilesCollidePayload) => void): void {
         this.conn.off('ProjectilesCollided', cb);
+    }
+    onMatchEnded(cb: (p: MatchEndedPayload) => void): void {
+        this.conn.on('MatchEnded', cb);
+    }
+    offMatchEnded(cb: (p: MatchEndedPayload) => void): void {
+        this.conn.off('MatchEnded', cb);
+    }
+    onPlayerJoined(cb: (p: PlayerJoinedPayload) => void): void {
+        this.conn.on('PlayerJoined', cb);
+    }
+    offPlayerJoined(cb: (p: PlayerJoinedPayload) => void): void {
+        this.conn.off('PlayerJoined', cb);
+    }
+    onChampionshipFinished(cb: (p: ChampionshipFinishedPayload) => void): void {
+        this.conn.on('ChampionshipFinished', cb);
+    }
+    offChampionshipFinished(
+        cb: (p: ChampionshipFinishedPayload) => void,
+    ): void {
+        this.conn.off('ChampionshipFinished', cb);
+    }
+    onProjectileFireFailed(cb: (p: TankInfoPayload) => void): void {
+        this.conn.on('ProjectileFireFailed', cb);
+    }
+    offProjectileFireFailed(cb: (p: TankInfoPayload) => void): void {
+        this.conn.off('ProjectileFireFailed', cb);
     }
 
     get state(): signalR.HubConnectionState {
