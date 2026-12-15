@@ -92,6 +92,30 @@ public sealed class RoomService(
         };
     }
 
+    public void TransferConnection(
+        string roomId,
+        string sourceConnectionId,
+        string targetConnectionId,
+        string color,
+        Guid userId,
+        string username)
+    {
+        var members = _members.GetOrAdd(roomId, _ => []);
+        lock (members)
+        {
+            members.Remove(sourceConnectionId);
+            members.Add(targetConnectionId);
+            _players.TryRemove(sourceConnectionId, out _);
+            _players[targetConnectionId] = new PlayerInfo
+            {
+                ConnectionId = targetConnectionId,
+                Color = color,
+                UserId = userId,
+                Username = username,
+            };
+        }
+    }
+
     public async Task EvictRoomAsync(string roomId, HashSet<string> connections)
     {
         _members.TryRemove(roomId, out _); // already empty, safe
@@ -212,7 +236,13 @@ public sealed class RoomService(
     /// the match started without this user.
     /// </summary>
     public LobbyError? TryJoin(
-        string roomId, string connectionId, string color, Guid userId, string username, GameMode mode)
+        string roomId,
+        string connectionId,
+        string color,
+        Guid userId,
+        string username,
+        GameMode mode,
+        Func<LobbyError?>? admitParticipant = null)
     {
         while (true)
         {
@@ -222,6 +252,9 @@ public sealed class RoomService(
                 // Evicted between GetOrAdd and the lock: retry on a fresh lobby.
                 if (lobby.Closed)
                     continue;
+
+                if (lobby.Starting)
+                    return LobbyError.StartInProgress;
 
                 var seated = GetRoomPlayers(roomId);
                 if (!seated.Any(p => p.UserId == userId))
@@ -236,6 +269,9 @@ public sealed class RoomService(
 
                 if (seated.Any(p => p.UserId != userId && p.Color == color))
                     return LobbyError.ColorTaken;
+
+                if (admitParticipant?.Invoke() is LobbyError admissionError)
+                    return admissionError;
 
                 TrackJoin(roomId, connectionId, color, userId, username);
                 if (!lobby.JoinOrder.Contains(userId))

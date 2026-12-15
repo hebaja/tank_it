@@ -106,6 +106,7 @@ export class NetworkManager {
                     sessionConfig.roomId,
                     sessionConfig.localColor,
                     sessionConfig.mode,
+                    sessionConfig.seatTransferToken,
                 ),
             )
             .then((dto) => {

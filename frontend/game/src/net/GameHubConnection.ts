@@ -58,12 +58,14 @@ export class GameHubConnection {
         roomId: string,
         color: string,
         mode: GameMode,
+        seatTransferToken?: string,
     ): Promise<RoomJoinedPayload> {
         const joined = await this.conn.invoke<RoomJoinedPayload>(
-            'JoinRoom',
+            seatTransferToken ? 'TransferSeat' : 'JoinRoom',
             roomId,
             color,
             mode,
+            ...(seatTransferToken ? [seatTransferToken] : []),
         );
         this.connectionId = joined.connectionId;
         return joined;

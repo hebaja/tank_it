@@ -71,6 +71,24 @@ export function LobbyScreen() {
         });
         if (current.championshipId)
             params.set('champId', current.championshipId);
+
+        const activeConnection = hubRef.current;
+        if (!activeConnection) {
+            setError('Could not prepare game connection.');
+            return;
+        }
+
+        try {
+            const seatTransferToken =
+                await activeConnection.prepareSeatTransfer(current.roomId);
+            params.set('seatTransferToken', seatTransferToken);
+        } catch (err) {
+            setError(
+                `Could not prepare game connection: ${hubErrorMessage(err)}`,
+            );
+            return;
+        }
+
         try {
             // The game runs on another origin and cannot read our tokens; a
             // single-use ticket lets it get its own session.

@@ -48,6 +48,13 @@ export interface RoomSummary {
     createdAt: number;
 }
 
+export interface RoomAvailabilityPayload {
+    roomId: string;
+    isStarted: boolean;
+    isFull: boolean;
+    availableColors: string[];
+}
+
 export interface PlayerJoinedPayload {
     connectionId: string;
     color: string;

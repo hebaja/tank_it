@@ -5,6 +5,7 @@ import {
     LobbyPayload,
     PlayerJoinedPayload,
     PlayerLeftPayload,
+    RoomAvailabilityPayload,
     RoomStatusPayload,
 } from './contracts';
 
@@ -50,6 +51,19 @@ export class LobbyHubConnection {
             color,
             mode,
         );
+    }
+
+    async getRoomAvailability(
+        roomId: string,
+    ): Promise<RoomAvailabilityPayload> {
+        return await this.conn.invoke<RoomAvailabilityPayload>(
+            'GetRoomAvailability',
+            roomId,
+        );
+    }
+
+    async prepareSeatTransfer(roomId: string): Promise<string> {
+        return await this.conn.invoke<string>('PrepareSeatTransfer', roomId);
     }
 
     async leaveRoom(roomId: string, champId?: string): Promise<void> {
