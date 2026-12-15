@@ -34,8 +34,10 @@ public class RoomServiceLobbyTests
         var championships = new ChampionshipService(
             NullLogger<ChampionshipService>.Instance,
             Mock.Of<IServiceScopeFactory>());
+        var matchTankState = new MatchTankStateService();
         _rooms = new RoomService(
-            new MapService(), deathWall, championships, NullLogger<RoomService>.Instance, _time);
+            new MapService(), deathWall, championships, matchTankState,
+            NullLogger<RoomService>.Instance, _time);
     }
 
     private LobbyError? Join(Guid userId, string color, string? connectionId = null)

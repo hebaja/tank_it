@@ -124,6 +124,7 @@ public sealed class GameHubIntegrationTests
             builder.Services.AddSingleton<DeathWallService>();
             builder.Services.AddSingleton<ChampionshipService>();
             builder.Services.AddSingleton<SeatTransferService>();
+            builder.Services.AddSingleton<MatchTankStateService>();
             builder.Services.AddSingleton<RoomService>();
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddSingleton(new MatchSettlementOptions());

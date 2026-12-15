@@ -9,6 +9,7 @@ public sealed class RoomService(
     MapService map,
     DeathWallService deathWall,
     ChampionshipService championships,
+    MatchTankStateService matchTankState,
     ILogger<RoomService> logger,
     TimeProvider? timeProvider = null)
 {
@@ -30,6 +31,7 @@ public sealed class RoomService(
     private readonly ConcurrentDictionary<string, PlayerInfo> _players = new();
     private readonly DeathWallService _deathWall = deathWall;
     private readonly ChampionshipService _championships = championships;
+    private readonly MatchTankStateService _matchTankState = matchTankState;
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly ConcurrentDictionary<string, Lobby> _lobbies = new();
 
@@ -144,6 +146,7 @@ public sealed class RoomService(
         _members.TryRemove(roomId, out _); // already empty, safe
         CloseLobby(roomId);
         _barrelsByRoom.TryRemove(roomId, out _);
+        _matchTankState.RemoveRoom(roomId);
         _roomCreatedAt.TryRemove(roomId, out _);
         _deathWall.Stop(roomId);
 

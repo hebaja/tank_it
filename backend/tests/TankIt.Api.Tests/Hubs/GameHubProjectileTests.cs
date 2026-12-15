@@ -14,6 +14,7 @@ public sealed class GameHubProjectileTests
     public async Task ProjectileFire_BroadcastsToOtherPlayersInRoom()
     {
         var fixture = new HubFixture();
+        fixture.TrackPlayer(RoomId, ConnectionId, "blue");
         var payload = NewProjectile("blue", "projectile-1");
 
         await fixture.Hub.ProjectileFire(payload);
@@ -26,6 +27,7 @@ public sealed class GameHubProjectileTests
     public async Task ProjectileFire_DoesNotBroadcastToCaller()
     {
         var fixture = new HubFixture();
+        fixture.TrackPlayer(RoomId, ConnectionId, "blue");
         var payload = NewProjectile("blue", "projectile-1");
 
         await fixture.Hub.ProjectileFire(payload);
