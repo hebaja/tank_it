@@ -7,7 +7,11 @@ import { createGameTicket } from '../auth/api';
 import { useAuth } from '../auth/AuthContext';
 import { hubErrorMessage } from '../net/hubError';
 import { LobbyHubConnection } from '../net/LobbyHubConnection';
-import type { GameMode, LobbyPayload } from '../net/contracts';
+import type {
+    GameMode,
+    LobbyPayload,
+    RoomAvailabilityPayload,
+} from '../net/contracts';
 import { createRoom } from '../net/roomsApi';
 import { RoomBrowser, type BrowserAction } from './lobby/RoomBrowser';
 import { RoomLobby } from './lobby/RoomLobby';
@@ -17,13 +21,13 @@ const HUB_URL =
     import.meta.env.VITE_HUB_URL ?? 'http://localhost:8080/hubs/game';
 const GAME_URL = import.meta.env.VITE_GAME_URL ?? 'http://localhost:5173';
 
-/** The game sends players back with their room, color and mode. */
 function readQuery() {
     const params = new URLSearchParams(window.location.search);
     const colorParam = params.get('color');
-    const color = TANK_COLORS.some((c) => c.value === colorParam)
-        ? (colorParam as string)
+    const color = TANK_COLORS.some((item) => item.value === colorParam)
+        ? colorParam!
         : 'blue';
+
     return {
         roomId: params.get('roomId') ?? '',
         color,
@@ -34,14 +38,13 @@ function readQuery() {
     };
 }
 
-/** Browse/create/join rooms, then the room lobby until the host starts. */
 export function LobbyScreen() {
     const { getAccessToken } = useAuth();
     const getAccessTokenRef = useRef(getAccessToken);
     getAccessTokenRef.current = getAccessToken;
     const initial = useRef(readQuery()).current;
     const [roomCode, setRoomCode] = useState(initial.roomId);
-    const [color, setColor] = useState<string>(initial.color);
+    const [color, setColor] = useState(initial.color);
     const [mode, setMode] = useState<GameMode>(initial.mode);
     const [pending, setPending] = useState<BrowserAction | null>(null);
     const [currentRoom, setCurrentRoom] = useState('');
@@ -50,10 +53,14 @@ export function LobbyScreen() {
     const [myUserId, setMyUserId] = useState('');
     const [readyPending, setReadyPending] = useState(false);
     const [starting, setStarting] = useState(false);
+    const [checkingAvailability, setCheckingAvailability] = useState(false);
+    const [availability, setAvailability] =
+        useState<RoomAvailabilityPayload | null>(null);
     const [error, setError] = useState<string | null>(null);
 
     const hubRef = useRef<LobbyHubConnection | null>(null);
-    // Hub handlers outlive renders, so they read the room from here.
+    const roomCodeRef = useRef(roomCode);
+    roomCodeRef.current = roomCode;
     const roomRef = useRef({
         roomId: '',
         color: initial.color,
@@ -64,6 +71,7 @@ export function LobbyScreen() {
     const redirectToGame = async () => {
         const current = roomRef.current;
         if (!current.roomId || !current.color) return;
+
         const params = new URLSearchParams({
             roomId: current.roomId,
             color: current.color,
@@ -90,20 +98,14 @@ export function LobbyScreen() {
         }
 
         try {
-            // The game runs on another origin and cannot read our tokens; a
-            // single-use ticket lets it get its own session.
             const token = await getAccessTokenRef.current();
             params.set('ticket', await createGameTicket(token));
         } catch (err) {
-            // Still redirect so every player moves together. Without a ticket
-            // the game falls back to a session it may already hold (e.g. after
-            // a reload) or reports the failure.
             console.error('[Lobby] could not create game ticket', err);
         }
         window.location.href = `${GAME_URL}?${params.toString()}`;
     };
 
-    // Stable identities so on()/off() pair up across renders.
     const onLobbyUpdated = useRef((payload: LobbyPayload) => {
         if (payload.roomId === roomRef.current.roomId) setLobby(payload);
     });
@@ -127,35 +129,84 @@ export function LobbyScreen() {
         [],
     );
 
-    async function enterRoom(roomId: string, joinMode: GameMode) {
+    async function checkRoomAvailability(targetRoom = roomCode) {
+        const requestedRoom = targetRoom.trim();
+        if (!requestedRoom) return;
+
+        setCheckingAvailability(true);
+        setError(null);
         const conn = new LobbyHubConnection(HUB_URL, () =>
             getAccessTokenRef.current(),
         );
-        roomRef.current = { roomId, color, championshipId: '', mode: joinMode };
-        // Subscribe before joining: the hub broadcasts the lobby right after
-        // seating us, possibly before the join call itself returns.
+        try {
+            await conn.start();
+            const result = await conn.getRoomAvailability(requestedRoom);
+            if (roomCodeRef.current.trim() !== requestedRoom) return;
+
+            setAvailability(result);
+            setColor((current) =>
+                result.availableColors.includes(current)
+                    ? current
+                    : (result.availableColors[0] ?? ''),
+            );
+        } catch (err) {
+            if (roomCodeRef.current.trim() === requestedRoom) {
+                setAvailability(null);
+                setError(`Could not check room: ${hubErrorMessage(err)}`);
+            }
+        } finally {
+            await conn.stop().catch(() => {});
+            setCheckingAvailability(false);
+        }
+    }
+
+    async function enterRoom(
+        roomId: string,
+        joinMode: GameMode,
+        selectedColor: string,
+    ) {
+        const conn = new LobbyHubConnection(HUB_URL, () =>
+            getAccessTokenRef.current(),
+        );
+        roomRef.current = {
+            roomId,
+            color: selectedColor,
+            championshipId: '',
+            mode: joinMode,
+        };
         conn.onLobbyUpdated(onLobbyUpdated.current);
+
         conn.onMatchStarted(onMatchStarted.current);
         try {
             await conn.start();
-            const status = await conn.joinRoom(roomId, color, joinMode);
+            const currentAvailability = await conn.getRoomAvailability(roomId);
+            if (currentAvailability.isStarted)
+                throw new Error(
+                    'This match has already started and cannot be joined.',
+                );
+            if (currentAvailability.isFull)
+                throw new Error('This room is already full.');
+            if (!currentAvailability.availableColors.includes(selectedColor))
+                throw new Error('That tank color is already taken.');
+            const status = await conn.joinRoom(roomId, selectedColor, joinMode);
 
             roomRef.current = {
                 roomId: status.roomId,
-                color,
+                color: selectedColor,
                 championshipId: status.championshipId ?? '',
                 mode: status.mode ?? joinMode,
             };
+            setColor(selectedColor);
             hubRef.current = conn;
             setMyUserId(
                 status.players.find(
-                    (p) => p.connectionId === status.connectionId,
+                    (player) => player.connectionId === status.connectionId,
                 )?.userId ?? '',
             );
             setCurrentRoom(status.roomId);
             setChampionshipId(status.championshipId ?? '');
-            // A broadcast that already arrived is at least as fresh.
-            setLobby((prev) => prev ?? status.lobby ?? null);
+            setAvailability(null);
+            setLobby((previous) => previous ?? status.lobby ?? null);
         } catch (err) {
             detach(conn);
             roomRef.current.roomId = '';
@@ -166,11 +217,13 @@ export function LobbyScreen() {
 
     async function handleCreate() {
         setError(null);
+        const selectedColor = color;
+        const selectedMode = mode;
         setPending('create');
         try {
             const token = await getAccessTokenRef.current();
-            const room = await createRoom(mode, token);
-            await enterRoom(room.roomId, room.mode);
+            const room = await createRoom(selectedMode, token);
+            await enterRoom(room.roomId, room.mode, selectedColor);
         } catch (err) {
             setError(`Failed to create a room: ${hubErrorMessage(err)}`);
         } finally {
@@ -178,12 +231,12 @@ export function LobbyScreen() {
         }
     }
 
-    async function handleJoin(roomId: string) {
+    async function handleJoin(roomId: string, selectedColor: string) {
         if (!roomId) return;
         setError(null);
         setPending('join');
         try {
-            await enterRoom(roomId, mode);
+            await enterRoom(roomId, mode, selectedColor);
         } catch (err) {
             setError(`Failed to join: ${hubErrorMessage(err)}`);
         } finally {
@@ -197,7 +250,7 @@ export function LobbyScreen() {
         try {
             await conn.leaveRoom(currentRoom, championshipId);
         } catch {
-            // Leave failures are non-fatal — we tear down locally either way.
+            // Always tear down the local connection, even if leaving failed.
         } finally {
             detach(conn);
             await conn.stop().catch(() => {});
@@ -206,6 +259,8 @@ export function LobbyScreen() {
             setCurrentRoom('');
             setChampionshipId('');
             setLobby(null);
+            setAvailability(null);
+            setRoomCode('');
             setMyUserId('');
             setError(null);
         }
@@ -214,7 +269,9 @@ export function LobbyScreen() {
     async function toggleReady() {
         const conn = hubRef.current;
         if (!conn || !lobby) return;
-        const ready = !lobby.players.find((p) => p.userId === myUserId)?.ready;
+        const ready = !lobby.players.find(
+            (player) => player.userId === myUserId,
+        )?.ready;
         setError(null);
         setReadyPending(true);
         try {
@@ -262,10 +319,21 @@ export function LobbyScreen() {
                     mode={mode}
                     onModeChange={setMode}
                     roomCode={roomCode}
-                    onRoomCodeChange={setRoomCode}
+                    onRoomCodeChange={(value) => {
+                        setRoomCode(value);
+                        setAvailability(null);
+                        setError(null);
+                    }}
+                    availability={availability}
+                    checkingAvailability={checkingAvailability}
+                    onCheckAvailability={(value) =>
+                        void checkRoomAvailability(value)
+                    }
                     pending={pending}
                     onCreate={() => void handleCreate()}
-                    onJoin={(roomId) => void handleJoin(roomId)}
+                    onJoin={(roomId, selectedColor) =>
+                        void handleJoin(roomId, selectedColor)
+                    }
                 />
             ) : lobby ? (
                 <RoomLobby
