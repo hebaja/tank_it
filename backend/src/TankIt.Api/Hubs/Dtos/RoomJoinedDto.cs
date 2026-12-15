@@ -16,5 +16,7 @@ public sealed class RoomJoinedDto
     public RoomGameSnapshot GameSnapshot { get; init; } = new();
     public MatchStateDto? MatchState { get; init; }
     public ChampionshipMatchInfoDto? MatchEnded { get; init; }
+    public DestroyedTileDto[] DestroyedBlockTiles { get; init; } = [];
+    public int[] DestroyedBarrelIndices { get; init; } = [];
     public TankScoreInfo[] TankScore { get; init; } = [];
 }

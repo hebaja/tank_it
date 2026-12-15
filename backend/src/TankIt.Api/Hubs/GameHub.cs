@@ -298,6 +298,8 @@ public class GameHub : Hub<IGameClient>
             GameSnapshot = BuildGameSnapshot(roomId, championship),
             MatchState = matchState,
             MatchEnded = matchEnded,
+            DestroyedBlockTiles = _rooms.GetDestroyedBlockTiles(roomId),
+            DestroyedBarrelIndices = _rooms.GetDestroyedBarrelIndices(roomId),
             TankScore = BuildTankScore(championship)
         };
     }
@@ -594,6 +596,7 @@ public class GameHub : Hub<IGameClient>
         var players = _rooms.GetRoomPlayers(roomId);
 
         _matchTankState.StartMatch(roomId, match);
+        _rooms.ResetMatchWorldState(roomId);
 
         _deathWall.Restart(roomId);
         _gameState.StartMatch(roomId, match.Id, tankScore,
@@ -664,6 +667,10 @@ public class GameHub : Hub<IGameClient>
     {
         if (string.IsNullOrEmpty(request.RoomId))
             throw new HubException("roomId is required");
+        if (!CanCurrentPlayerAct(request.RoomId))
+            return;
+
+        _rooms.RecordBlockDestroyed(request.RoomId, request.TileX, request.TileY);
         _logger.LogInformation("Block destroyed in {RoomId} at position {Position.X}:{Positions.Y}, tile {X}:{Y}",
             request.RoomId,
             request.Position.X,
@@ -679,6 +686,12 @@ public class GameHub : Hub<IGameClient>
     {
         if (string.IsNullOrWhiteSpace(request.RoomId))
             throw new HubException("roomId is required");
+        if (!CanCurrentPlayerAct(request.RoomId)
+            || request.Index < 0
+            || request.Index >= _rooms.GetOrCreateBarrels(request.RoomId).Length)
+            return;
+
+        _rooms.RecordBarrelDestroyed(request.RoomId, request.Index);
 
         _gameState.BarrelDestroyed(request);
         await Clients.OthersInGroup(request.RoomId).BarrelDestroyed(request);
@@ -784,6 +797,36 @@ public class GameHub : Hub<IGameClient>
         => _rooms.GetRoomPlayers(roomId).Any(p =>
             p.ConnectionId == Context.ConnectionId
             && string.Equals(p.Color, color, StringComparison.OrdinalIgnoreCase));
+
+    private bool CanCurrentPlayerAct(string roomId)
+    {
+        var player = _rooms.GetRoomPlayers(roomId)
+            .FirstOrDefault(p => p.ConnectionId == Context.ConnectionId);
+        return player is not null && IsAliveRoomPlayer(roomId, player.Color);
+    }
+
+    private bool IsAliveRoomPlayer(string roomId, string color)
+    {
+        if (!IsRoomPlayer(roomId, color))
+            return false;
+        if (!_championships.TryGetByRoomId(roomId, out var championship) || championship is null)
+            return true;
+
+        lock (championship)
+        {
+            var match = championship.Matches
+                .OrderBy(m => m.SequenceNumber ?? 0)
+                .LastOrDefault();
+            if (match is null)
+                return true;
+            if (match.Status != MatchStatus.InProgress)
+                return false;
+
+            var participant = match.Participants.FirstOrDefault(p =>
+                string.Equals(p.TankColor, color, StringComparison.OrdinalIgnoreCase));
+            return participant is { IsDone: false };
+        }
+    }
 
     private static ChampionshipMatchInfoDto BuildMatchEnded(Championship championship, Match match)
     {

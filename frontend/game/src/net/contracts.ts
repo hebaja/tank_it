@@ -46,6 +46,8 @@ export interface RoomJoinedPayload {
     gameSnapshot?: RoomGameSnapshot;
     matchState?: MatchStatePayload | null;
     matchEnded?: MatchEndedPayload | null;
+    destroyedBlockTiles?: { tileX: number; tileY: number }[];
+    destroyedBarrelIndices?: number[];
     tankScore?: TankScoreInfo[];
 }
 

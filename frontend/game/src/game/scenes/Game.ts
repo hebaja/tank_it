@@ -637,6 +637,25 @@ export class Game extends Scene {
 
         if (this.map) {
             this.createBarrels(this.map);
+            const destroyedBarrels = new Set(
+                payload.destroyedBarrelIndices ?? [],
+            );
+            this.barrelGroup.getChildren().forEach((child) => {
+                const barrel = child as Barrel;
+                const index = barrel.getIndex();
+                if (!destroyedBarrels.has(index)) return;
+                barrel.destroy();
+                const position = this.barrelPos[index];
+                if (!position) return;
+                this.speedSystem.addOil(
+                    this.map.tileToWorldX(position.x)! + this.map.tileWidth / 2,
+                    this.map.tileToWorldY(position.y)! +
+                        this.map.tileHeight / 2,
+                );
+            });
+            for (const tile of payload.destroyedBlockTiles ?? [])
+                this.blocksLayer.removeTileAt(tile.tileX, tile.tileY);
+
             if (!this.deathWallManager) {
                 this.deathWallManager = new DeathWallManager(
                     this,

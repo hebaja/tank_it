@@ -26,6 +26,8 @@ public sealed class RoomService(
     private readonly MapService _map = map;
     private readonly ILogger<RoomService> _logger = logger;
     private readonly ConcurrentDictionary<string, BarrelPositionsDto[]> _barrelsByRoom = new();
+    private readonly ConcurrentDictionary<string, HashSet<(int X, int Y)>> _destroyedBlocksByRoom = new();
+    private readonly ConcurrentDictionary<string, HashSet<int>> _destroyedBarrelsByRoom = new();
     private readonly ConcurrentDictionary<string, HashSet<string>> _members = new();
     private readonly ConcurrentDictionary<string, long> _roomCreatedAt = new();
     private readonly ConcurrentDictionary<string, PlayerInfo> _players = new();
@@ -72,6 +74,42 @@ public sealed class RoomService(
         var barrels = _map.GetRandomPositions();
         _barrelsByRoom[roomId] = barrels;
         return barrels;
+    }
+
+    public void ResetMatchWorldState(string roomId)
+    {
+        _destroyedBlocksByRoom[roomId] = [];
+        _destroyedBarrelsByRoom[roomId] = [];
+    }
+
+    public void RecordBlockDestroyed(string roomId, int tileX, int tileY)
+    {
+        var destroyed = _destroyedBlocksByRoom.GetOrAdd(roomId, _ => []);
+        lock (destroyed)
+            destroyed.Add((tileX, tileY));
+    }
+
+    public void RecordBarrelDestroyed(string roomId, int index)
+    {
+        var destroyed = _destroyedBarrelsByRoom.GetOrAdd(roomId, _ => []);
+        lock (destroyed)
+            destroyed.Add(index);
+    }
+
+    public DestroyedTileDto[] GetDestroyedBlockTiles(string roomId)
+    {
+        if (!_destroyedBlocksByRoom.TryGetValue(roomId, out var destroyed))
+            return [];
+        lock (destroyed)
+            return [.. destroyed.Select(tile => new DestroyedTileDto { TileX = tile.X, TileY = tile.Y })];
+    }
+
+    public int[] GetDestroyedBarrelIndices(string roomId)
+    {
+        if (!_destroyedBarrelsByRoom.TryGetValue(roomId, out var destroyed))
+            return [];
+        lock (destroyed)
+            return [.. destroyed.Order()];
     }
 
     public void TrackJoin(string roomId, string connectionId, string color, Guid userId = default, string username = "")
@@ -146,6 +184,8 @@ public sealed class RoomService(
         _members.TryRemove(roomId, out _); // already empty, safe
         CloseLobby(roomId);
         _barrelsByRoom.TryRemove(roomId, out _);
+        _destroyedBlocksByRoom.TryRemove(roomId, out _);
+        _destroyedBarrelsByRoom.TryRemove(roomId, out _);
         _matchTankState.RemoveRoom(roomId);
         _roomCreatedAt.TryRemove(roomId, out _);
         _deathWall.Stop(roomId);
