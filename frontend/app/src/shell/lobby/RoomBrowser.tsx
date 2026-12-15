@@ -440,7 +440,13 @@ function OpenRoomRow({
                     <TextField
                         select
                         size="small"
-                        aria-label={`Tank color for room ${room.roomId}`}
+                        slotProps={{
+                            select: {
+                                SelectDisplayProps: {
+                                    'aria-label': `Tank color for room ${room.roomId}`,
+                                },
+                            },
+                        }}
                         value={selectedColor}
                         onChange={(event) =>
                             setSelectedColor(event.target.value)
