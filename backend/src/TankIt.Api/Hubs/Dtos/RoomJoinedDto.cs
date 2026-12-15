@@ -14,4 +14,7 @@ public sealed class RoomJoinedDto
     public int DeathWallStep { get; init; } = -1;
     public LobbyDto? Lobby { get; init; }
     public RoomGameSnapshot GameSnapshot { get; init; } = new();
+    public MatchStateDto? MatchState { get; init; }
+    public ChampionshipMatchInfoDto? MatchEnded { get; init; }
+    public TankScoreInfo[] TankScore { get; init; } = [];
 }
