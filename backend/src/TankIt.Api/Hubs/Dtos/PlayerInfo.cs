@@ -6,4 +6,5 @@ public sealed class PlayerInfo
     public string Color { get; init; } = "";
     public Guid UserId { get; init; }
     public string Username { get; init; } = "";
+    public bool IsConnected { get; set; } = true;
 }

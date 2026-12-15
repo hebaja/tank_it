@@ -23,6 +23,8 @@ internal sealed class HubFixture
     public ChampionshipService Championships { get; }
     public SeatTransferService SeatTransfers { get; } = new();
     public MatchSettlementService Settlement { get; }
+    public RoomGameStateService GameState { get; } = new();
+    public ReconnectGraceService ReconnectGrace { get; }
     public GameHub Hub { get; }
     public ServiceProvider Services { get; }
 
@@ -64,13 +66,19 @@ internal sealed class HubFixture
                 SettlementGrace = TimeSpan.Zero,
             },
             NullLogger<MatchSettlementService>.Instance);
+        ReconnectGrace = new ReconnectGraceService(
+            TimeProvider.System,
+            NullLogger<ReconnectGraceService>.Instance);
         Hub = new GameHub(
             NullLogger<GameHub>.Instance,
             Rooms,
             DeathWall,
             Championships,
             SeatTransfers,
-            Settlement)
+            Settlement,
+            GameState,
+            ReconnectGrace,
+            HubContext.Object)
         {
             Context = new TestHubCallerContext(connectionId),
             Clients = Clients.Object,
@@ -99,7 +107,10 @@ internal sealed class HubFixture
             DeathWall,
             Championships,
             SeatTransfers,
-            Settlement)
+            Settlement,
+            GameState,
+            ReconnectGrace,
+            HubContext.Object)
         {
             Context = new TestHubCallerContext(connectionId, userId),
             Clients = Clients.Object,

@@ -76,10 +76,25 @@ public sealed class RoomService(
     {
         _members.AddOrUpdate(roomId,
             _ => [connectionId],
-            (_, set) =>
+            (_roomId, set) =>
             {
                 lock (set)
+                {
+                    // A reconnect gets a new SignalR connection id. Replace the
+                    // old connection entry for this identity before adding it.
+                    if (userId != default)
+                    {
+                        foreach (var oldId in set.Where(id =>
+                                     _players.TryGetValue(id, out var player)
+                                     && player.UserId == userId
+                                     && id != connectionId).ToArray())
+                        {
+                            set.Remove(oldId);
+                            _players.TryRemove(oldId, out var _);
+                        }
+                    }
                     set.Add(connectionId);
+                }
                 return set;
             }
         );
@@ -89,6 +104,7 @@ public sealed class RoomService(
             Color = color,
             UserId = userId,
             Username = username,
+            IsConnected = true,
         };
     }
 
@@ -112,8 +128,15 @@ public sealed class RoomService(
                 Color = color,
                 UserId = userId,
                 Username = username,
+                IsConnected = true,
             };
         }
+    }
+
+    public void MarkDisconnected(string connectionId)
+    {
+        if (_players.TryGetValue(connectionId, out var player))
+            player.IsConnected = false;
     }
 
     public async Task EvictRoomAsync(string roomId, HashSet<string> connections)
@@ -187,10 +210,10 @@ public sealed class RoomService(
         await EvictRoomAsync(roomId, set);
     }
 
-    public async Task TrackDisconnect(string connectionId)
+    public Task TrackDisconnect(string connectionId)
     {
-        foreach (var roomId in _members.Keys.ToArray())
-            await TrackLeave(roomId, connectionId);
+        MarkDisconnected(connectionId);
+        return Task.CompletedTask;
     }
 
     public long TrackRoomCreation(string roomId)

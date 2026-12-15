@@ -37,6 +37,8 @@ builder.Services.AddSingleton<SeatTransferService>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(new MatchSettlementOptions());
 builder.Services.AddSingleton<MatchSettlementService>();
+builder.Services.AddSingleton<RoomGameStateService>();
+builder.Services.AddSingleton<ReconnectGraceService>();
 builder.Services.AddScoped<ChampionshipRepository>();
 
 // Auth: Identity password hashing + JWT bearer. Key comes from

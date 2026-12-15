@@ -7,6 +7,8 @@ public interface IGameClient
     Task TankMoved(TankMoveRequest payload);
     Task PlayerJoined(PlayerJoinedDto payload);
     Task PlayerLeft(PlayerLeftDto payload);
+    Task PlayerDisconnected(PlayerDisconnectedDto payload);
+    Task PlayerReconnected(PlayerDisconnectedDto payload);
     Task LobbyUpdated(LobbyDto payload);
     Task MatchStarted(MatchStartedDto payload);
     Task MatchEnded(ChampionshipMatchInfoDto payload);
