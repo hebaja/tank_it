@@ -622,7 +622,11 @@ export class Game extends Scene {
         // A full page reload starts from the original map; a transport reconnect
         // may reuse a map that already contains local destruction effects.
         for (let row = 0; row < this.blocksInitialState.length; row++) {
-            for (let col = 0; col < this.blocksInitialState[row].length; col++) {
+            for (
+                let col = 0;
+                col < this.blocksInitialState[row].length;
+                col++
+            ) {
                 const tileIndex = this.blocksInitialState[row][col];
                 if (tileIndex === -1) this.blocksLayer.removeTileAt(col, row);
                 else this.blocksLayer.putTileAt(tileIndex, col, row);
