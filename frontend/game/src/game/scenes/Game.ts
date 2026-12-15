@@ -17,6 +17,7 @@ import type {
     BlockDestroyPayload,
     PlayerInfo,
     PlayerJoinedPayload,
+    PlayerDisconnectedPayload,
     RoomJoinedPayload,
     TankMovedPayload,
     DeathWallStepPayload,
@@ -123,6 +124,16 @@ export class Game extends Scene {
             this,
         );
         this.events.on(GameEvent.PlayerJoined, this.handlePlayerJoined, this);
+        this.events.on(
+            GameEvent.PlayerDisconnected,
+            this.handlePlayerDisconnected,
+            this,
+        );
+        this.events.on(
+            GameEvent.PlayerReconnected,
+            this.handlePlayerReconnected,
+            this,
+        );
         this.events.on(GameEvent.MatchEnded, this.handleMatchEnded, this);
         this.events.on(
             GameEvent.ChampionshipFinished,
@@ -517,6 +528,16 @@ export class Game extends Scene {
         );
         this.events.off(GameEvent.PlayerJoined, this.handlePlayerJoined, this);
         this.events.off(
+            GameEvent.PlayerDisconnected,
+            this.handlePlayerDisconnected,
+            this,
+        );
+        this.events.off(
+            GameEvent.PlayerReconnected,
+            this.handlePlayerReconnected,
+            this,
+        );
+        this.events.off(
             GameEvent.ChampionshipFinished,
             this.handleChampionshipFinished,
             this,
@@ -574,7 +595,7 @@ export class Game extends Scene {
             this.ensureTank(
                 player.color as Color,
                 player.color === sessionConfig.localColor,
-            );
+            )?.setAlpha(player.isConnected === false ? 0.45 : 1);
 
         if (this.map) {
             this.createBarrels(this.map);
@@ -591,6 +612,46 @@ export class Game extends Scene {
                 this.deathWallManager.reset(payload.deathWallStep);
             }
         }
+
+        const snapshot = payload.gameSnapshot;
+        if (!snapshot?.matchId) return;
+        this.activeColors = snapshot.activeColors?.length
+            ? new Set(snapshot.activeColors)
+            : null;
+
+        // A full page reload starts from the original map; a transport reconnect
+        // may reuse a map that already contains local destruction effects.
+        for (let row = 0; row < this.blocksInitialState.length; row++) {
+            for (let col = 0; col < this.blocksInitialState[row].length; col++) {
+                const tileIndex = this.blocksInitialState[row][col];
+                if (tileIndex === -1) this.blocksLayer.removeTileAt(col, row);
+                else this.blocksLayer.putTileAt(tileIndex, col, row);
+            }
+        }
+        for (const block of snapshot.destroyedBlocks)
+            this.blocksLayer.removeTileAt(block.tileX, block.tileY);
+
+        for (const tankState of snapshot.tankPositions)
+            this.tankRoster.get(tankState.playerId)?.restorePosition(tankState);
+
+        const destroyedColors = new Set(
+            snapshot.destroyedTanks.map((tank) => tank.color),
+        );
+        for (const color of destroyedColors) {
+            this.tankRoster.get(color as Color)?.destroy();
+            this.tankRoster.delete(color as Color);
+        }
+        for (const barrelIndex of snapshot.destroyedBarrels) {
+            const barrel = this.barrelGroup
+                .getChildren()
+                .find((child) => (child as Barrel).getIndex() === barrelIndex);
+            if (barrel) this.barrelGroup.remove(barrel, true, true);
+        }
+        if (snapshot.tankScore?.length)
+            this.events.emit(
+                GameEvent.UpdateChampionshipSceneScore,
+                snapshot.tankScore,
+            );
     };
 
     private handlePlayerJoined = (payload: PlayerJoinedPayload) => {
@@ -598,6 +659,12 @@ export class Game extends Scene {
         if (!this.isActive(color)) return;
         this.ensureTank(color, false);
     };
+
+    private handlePlayerDisconnected = (payload: PlayerDisconnectedPayload) =>
+        this.tankRoster.get(payload.color)?.setAlpha(0.45);
+
+    private handlePlayerReconnected = (payload: PlayerDisconnectedPayload) =>
+        this.tankRoster.get(payload.color)?.setAlpha(1);
 
     private isActive(color: Color): boolean {
         return this.activeColors === null || this.activeColors.has(color);

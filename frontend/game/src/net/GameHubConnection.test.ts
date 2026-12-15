@@ -25,6 +25,7 @@ const fakeSignalR = vi.hoisted(() => {
         /** Value `invoke` resolves with — RoomJoined in practice. */
         invokeResult: unknown = undefined;
         failNextSend: Error | null = null;
+        reconnectedHandler?: () => void | Promise<void>;
 
         start(): Promise<void> {
             this.startCalls += 1;
@@ -60,6 +61,10 @@ const fakeSignalR = vi.hoisted(() => {
 
         off(event: string, handler: (payload: unknown) => void): void {
             this.handlers.get(event)?.delete(handler);
+        }
+
+        onreconnected(handler: () => void | Promise<void>): void {
+            this.reconnectedHandler = handler;
         }
 
         emit(event: string, payload: unknown): void {
@@ -229,6 +234,22 @@ describe('GameHubConnection', () => {
         expect(connection().invocations).toEqual([
             { method: 'JoinRoom', args: ['room-1', 'blue', 'single'] },
         ]);
+    });
+
+    it('rejoins the room and emits the restored room after SignalR reconnects', async () => {
+        const hub = new GameHubConnection();
+        const callback = vi.fn();
+        connection().invokeResult = roomJoined;
+        hub.onRoomRejoined(callback);
+
+        await hub.joinRoom('room-1', 'blue', 'single');
+        await connection().reconnectedHandler?.();
+
+        expect(connection().invocations).toEqual([
+            { method: 'JoinRoom', args: ['room-1', 'blue', 'single'] },
+            { method: 'JoinRoom', args: ['room-1', 'blue', 'single'] },
+        ]);
+        expect(callback).toHaveBeenCalledWith(roomJoined);
     });
 
     it('drops sends while the connection is down and forwards them once connected', async () => {
