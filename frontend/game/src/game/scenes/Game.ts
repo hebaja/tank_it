@@ -581,21 +581,59 @@ export class Game extends Scene {
         this.barrelPos = payload.randomBarrelPositions;
         this.championshipId = payload.championshipId;
 
-        const playersByColor = new Map<string, PlayerInfo>();
-        for (const player of payload.players)
-            if (!playersByColor.has(player.color))
-                playersByColor.set(player.color, player);
+        if (payload.matchEnded) {
+            this.events.emit(GameEvent.MatchEnded, payload.matchEnded);
+            return;
+        }
 
-        if (playersByColor.size !== payload.players.length)
-            console.warn(
-                `[RoomJoined] Duplicate player colors in room ${payload.roomId}; spawning one tank per color`,
+        if (payload.matchState) {
+            this.activeColors = new Set(
+                payload.matchState.tanks
+                    .filter((tank) => tank.isAlive)
+                    .map((tank) => tank.color as Color),
             );
 
-        for (const player of playersByColor.values())
-            this.ensureTank(
-                player.color as Color,
-                player.color === sessionConfig.localColor,
-            )?.setAlpha(player.isConnected === false ? 0.45 : 1);
+            for (const tankState of payload.matchState.tanks) {
+                if (!tankState.isAlive) continue;
+
+                const color = tankState.color as Color;
+                const tank = this.ensureTank(
+                    color,
+                    color === sessionConfig.localColor,
+                );
+                if (tank) {
+                    if (tankState.position && tankState.rotation != null)
+                        tank.restoreState(
+                            tankState.position.x,
+                            tankState.position.y,
+                            tankState.rotation,
+                        );
+                    tank.restoreAmmoState(tankState);
+                }
+            }
+        } else {
+            const playersByColor = new Map<string, PlayerInfo>();
+            for (const player of payload.players)
+                if (!playersByColor.has(player.color))
+                    playersByColor.set(player.color, player);
+
+            if (playersByColor.size !== payload.players.length)
+                console.warn(
+                    `[RoomJoined] Duplicate player colors in room ${payload.roomId}; spawning one tank per color`,
+                );
+
+            for (const player of playersByColor.values())
+                this.ensureTank(
+                    player.color as Color,
+                    player.color === sessionConfig.localColor,
+                )?.setAlpha(player.isConnected === false ? 0.45 : 1);
+        }
+
+        if (payload.mode === 'championship')
+            this.events.emit(
+                GameEvent.UpdateChampionshipSceneScore,
+                payload.tankScore ?? [],
+            );
 
         if (this.map) {
             this.createBarrels(this.map);
@@ -660,8 +698,28 @@ export class Game extends Scene {
 
     private handlePlayerJoined = (payload: PlayerJoinedPayload) => {
         const color = payload.color as Color;
-        if (!this.isActive(color)) return;
-        this.ensureTank(color, false);
+        if (!this.isActive(color) || payload.isAlive === false) return;
+        const tank = this.ensureTank(color, false);
+        if (tank) {
+            if (payload.position && payload.rotation != null)
+                tank.restoreState(
+                    payload.position.x,
+                    payload.position.y,
+                    payload.rotation,
+                );
+            if (
+                payload.ammoCount != null &&
+                payload.ammoGaugeWidth != null &&
+                payload.canFire != null &&
+                payload.rechargeRemainingMs != null
+            )
+                tank.restoreAmmoState({
+                    ammoCount: payload.ammoCount,
+                    ammoGaugeWidth: payload.ammoGaugeWidth,
+                    canFire: payload.canFire,
+                    rechargeRemainingMs: payload.rechargeRemainingMs,
+                });
+        }
     };
 
     private handlePlayerDisconnected = (payload: PlayerDisconnectedPayload) =>

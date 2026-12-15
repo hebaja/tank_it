@@ -149,6 +149,34 @@ describe('AmmoGauge', () => {
         expect(gauge.getCanFire()).toBe(false);
     });
 
+    it('restores the server ammo count and remaining recharge time', () => {
+        const { gauge, fill, quantity, addTween } = createGauge();
+
+        gauge.restoreState({
+            ammoCount: 2,
+            ammoGaugeWidth: 36,
+            canFire: false,
+            rechargeRemainingMs: 2400,
+        });
+
+        expect(fill.width).toBe(36);
+        expect(quantity.setText).toHaveBeenLastCalledWith('x2');
+        expect(gauge.getCanFire()).toBe(false);
+        expect(addTween).toHaveBeenCalledWith(
+            expect.objectContaining({ duration: 2400 }),
+        );
+
+        const recharge = addTween.mock.calls[
+            addTween.mock.calls.length - 1
+        ][0] as { onComplete: () => void };
+        recharge.onComplete();
+
+        expect(gauge.getCanFire()).toBe(true);
+        expect(quantity.setText).toHaveBeenLastCalledWith(
+            `x${HUD.initialAmmo}`,
+        );
+    });
+
     it('starts the low-ammo alarm at the final shot and clears listeners on destroy', () => {
         const { gauge, scene, events, addCounter } = createGauge();
 

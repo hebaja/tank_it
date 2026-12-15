@@ -9,6 +9,7 @@ import { GameEvent } from '../config/events';
 import { sessionConfig } from '../../net/sessionConfig';
 import {
     Position,
+    AmmoStatePayload,
     ProjectilePayload,
     TankMovedPayload,
     TankMovePayload,
@@ -299,6 +300,25 @@ export class Tank extends Physics.Arcade.Sprite {
         this.x = payload.position.x;
         this.y = payload.position.y;
         this.angle = payload.rotation;
+    }
+
+    restoreState(
+        x: number,
+        y: number,
+        angle: number,
+        ammoState?: AmmoStatePayload,
+    ) {
+        this.setPosition(x, y);
+        this.angle = angle;
+        this.lastSentX = x;
+        this.lastSentY = y;
+        this.lastSentAngle = angle;
+        this.lastSentAt = this.scene.time.now;
+        if (ammoState) this.restoreAmmoState(ammoState);
+    }
+
+    restoreAmmoState(ammoState: AmmoStatePayload) {
+        this.ammoGauge.restoreState(ammoState);
     }
 
     fireRemoteProjectile(payload: ProjectilePayload) {

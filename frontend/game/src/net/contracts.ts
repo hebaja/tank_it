@@ -44,6 +44,25 @@ export interface RoomJoinedPayload {
     championshipId: string;
     mode: GameMode;
     gameSnapshot?: RoomGameSnapshot;
+    matchState?: MatchStatePayload | null;
+    matchEnded?: MatchEndedPayload | null;
+    tankScore?: TankScoreInfo[];
+}
+
+export interface MatchTankStatePayload {
+    color: string;
+    isAlive: boolean;
+    position?: Position | null;
+    rotation?: number | null;
+    ammoCount: number;
+    ammoGaugeWidth: number;
+    canFire: boolean;
+    rechargeRemainingMs: number;
+}
+
+export interface MatchStatePayload {
+    matchId: string;
+    tanks: MatchTankStatePayload[];
 }
 
 export interface PlayerJoinedPayload {
@@ -52,6 +71,20 @@ export interface PlayerJoinedPayload {
     userId?: string;
     username?: string;
     championshipId?: string;
+    isAlive?: boolean;
+    position?: Position | null;
+    rotation?: number | null;
+    ammoCount?: number;
+    ammoGaugeWidth?: number;
+    canFire?: boolean;
+    rechargeRemainingMs?: number;
+}
+
+export interface AmmoStatePayload {
+    ammoCount: number;
+    ammoGaugeWidth: number;
+    canFire: boolean;
+    rechargeRemainingMs: number;
 }
 
 export interface PlayerDisconnectedPayload {

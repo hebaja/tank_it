@@ -141,6 +141,31 @@ export class AmmoGauge extends GameObjects.Container {
         });
         if (this.gaugeWidth <= 0) this.recharge();
     }
+
+    restoreState(state: {
+        ammoCount: number;
+        ammoGaugeWidth: number;
+        canFire: boolean;
+        rechargeRemainingMs: number;
+    }) {
+        this.rechargeTween?.stop();
+        this.alarmTween?.stop();
+        this.scene.tweens.killTweensOf(this.fill);
+        this.rechargeTween = undefined;
+        this.alarmTween = undefined;
+        this.alarmOn = false;
+        this.bg.setFillStyle(0x000000);
+        this.counter = state.ammoCount;
+        this.gaugeWidth = state.ammoGaugeWidth;
+        this.canFire = state.canFire;
+        this.recharging = !state.canFire;
+        this.quantity.setText(`x${this.counter}`);
+        this.fill.width = this.gaugeWidth;
+
+        if (!state.canFire)
+            this.animateRecharge(Math.max(0, state.rechargeRemainingMs));
+    }
+
     getCanFire(): boolean {
         return this.canFire;
     }
@@ -152,10 +177,14 @@ export class AmmoGauge extends GameObjects.Container {
         this.bg.setFillStyle(0x000000);
         this.canFire = false;
 
+        this.animateRecharge(HUD.rechargeMs);
+    }
+
+    private animateRecharge(duration: number) {
         this.rechargeTween = this.scene.tweens.add({
             targets: this,
             gaugeWidth: HUD.gaugeWidth,
-            duration: HUD.rechargeMs,
+            duration,
             ease: 'Sine.easeOut',
             onUpdate: () => {
                 if (!this.active) return;
