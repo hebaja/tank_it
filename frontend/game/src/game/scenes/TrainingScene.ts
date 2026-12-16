@@ -22,6 +22,16 @@ export class TrainingScene extends Scene {
     agentTank: Tank;
     enemyTank: Tank;
 
+    private connection?: WebSocket;
+    private actionTimer?: Phaser.Time.TimerEvent;
+    private responseTimeout?: ReturnType<typeof setTimeout>;
+    private simulationPausedAt?: number;
+    private currentAction = 0;
+    private controlState: 'connecting' | 'waiting' | 'acting' | 'stopped' =
+        'stopped';
+    private static readonly ACTION_DURATION_MS = 100;
+    private static readonly RESPONSE_TIMEOUT_MS = 5000;
+
     constructor() {
         super('TrainingScene');
     }
@@ -42,26 +52,151 @@ export class TrainingScene extends Scene {
         this.createTanks(tanksSpawnLayer);
         this.createCollisions();
 
-        this.connectToPython();
+        this.events.once(Scenes.Events.SHUTDOWN, () =>
+            this.disconnectFromPython(),
+        );
+        // CREATE é emitido depois de o Phaser terminar de iniciar a cena.
+        this.events.once(Scenes.Events.CREATE, () => this.connectToPython());
     }
 
     connectToPython() {
+        if (this.connection) return;
+
+        this.controlState = 'connecting';
+        this.pauseSimulation();
         const connection = new WebSocket('ws://127.0.0.1:8765');
+        this.connection = connection;
+        this.startResponseTimeout();
 
-        connection.onopen = () => {
-            const observation = this.agentTank.getObservation(this.enemyTank);
+        connection.onopen = () => this.requestAction();
+        connection.onmessage = (event) => this.receiveAction(event);
+        connection.onerror = () =>
+            this.stopControl('Connection failed. Run ai/server.py and reload.');
+        connection.onclose = () =>
+            this.stopControl('Python disconnected. Reload to try again.');
+    }
 
-            const message = {
+    private requestAction() {
+        if (this.controlState === 'stopped' || this.controlState === 'waiting')
+            return;
+        if (!this.agentTank.active || !this.enemyTank.active) {
+            this.stopControl(
+                'Episode ended. Automatic reset is not implemented yet.',
+            );
+            return;
+        }
+        if (this.connection?.readyState !== WebSocket.OPEN) {
+            this.stopControl('The Python connection is not open.');
+            return;
+        }
+
+        this.actionTimer?.remove(false);
+        this.actionTimer = undefined;
+        this.agentTank.setVelocity(0, 0);
+        this.controlState = 'waiting';
+        // Pausa também tiros, recarga e relógio: a rede não ganha tempo extra
+        // de simulação enquanto o Python calcula a próxima decisão.
+        this.pauseSimulation();
+        this.startResponseTimeout();
+        this.connection.send(
+            JSON.stringify({
                 type: 'observation',
-                observation: observation,
-            };
+                observation: this.agentTank.getObservation(this.enemyTank),
+            }),
+        );
+    }
 
-            connection.send(JSON.stringify(message));
-        };
-        connection.onmessage = (event) => {
+    private receiveAction(event: MessageEvent) {
+        if (this.controlState !== 'waiting') return;
+
+        let action: number;
+        try {
             const data = JSON.parse(event.data);
-            this.agentTank.applyAction(data.action);
-        };
+            action = data.action;
+            if (!Number.isInteger(action) || action < 0 || action > 5) {
+                throw new Error('Invalid action message');
+            }
+        } catch {
+            this.stopControl('Invalid response received from Python.');
+            return;
+        }
+
+        clearTimeout(this.responseTimeout);
+        this.responseTimeout = undefined;
+        this.currentAction = action;
+        this.controlState = 'acting';
+        // TweenManager mede tempo real. Descontamos a espera para que a
+        // recarga não avance de uma vez quando a cena for retomada.
+        const pausedFor = Date.now() - (this.simulationPausedAt ?? Date.now());
+        this.tweens.startTime += pausedFor;
+        this.tweens.prevTime += pausedFor;
+        this.simulationPausedAt = undefined;
+        this.sys.resume();
+        this.agentTank.applyAction(action);
+        console.debug('[Training] Action received:', action);
+        this.actionTimer = this.time.delayedCall(
+            TrainingScene.ACTION_DURATION_MS,
+            () => this.requestAction(),
+        );
+    }
+
+    update() {
+        if (this.controlState !== 'acting') return;
+        if (!this.agentTank.active || !this.enemyTank.active) {
+            this.stopControl(
+                'Episode ended. Automatic reset is not implemented yet.',
+            );
+            return;
+        }
+
+        // Movimento e rotação continuam durante a janela. Atirar é um evento:
+        // a ação 5 já foi aplicada uma vez em receiveAction().
+        if (this.currentAction !== 5)
+            this.agentTank.applyAction(this.currentAction);
+    }
+
+    private startResponseTimeout() {
+        clearTimeout(this.responseTimeout);
+        // Timer do navegador: precisa funcionar mesmo com a cena pausada.
+        this.responseTimeout = setTimeout(() => {
+            this.stopControl(
+                'Python did not respond within 5 seconds. Reload to try again.',
+            );
+        }, TrainingScene.RESPONSE_TIMEOUT_MS);
+    }
+
+    private pauseSimulation() {
+        if (this.simulationPausedAt === undefined) {
+            this.simulationPausedAt = Date.now();
+        }
+        this.sys.pause();
+    }
+
+    private stopControl(reason: string) {
+        if (this.controlState === 'stopped') return;
+        if (this.agentTank.active) this.agentTank.setVelocity(0, 0);
+        this.pauseSimulation();
+        this.disconnectFromPython();
+        console.info('[Training]', reason);
+    }
+
+    private disconnectFromPython() {
+        this.controlState = 'stopped';
+        this.simulationPausedAt = undefined;
+        clearTimeout(this.responseTimeout);
+        this.responseTimeout = undefined;
+        this.actionTimer?.remove(false);
+        this.actionTimer = undefined;
+        if (this.agentTank?.active) this.agentTank.setVelocity(0, 0);
+
+        if (this.connection) {
+            this.connection.onopen = null;
+            this.connection.onmessage = null;
+            this.connection.onerror = null;
+            this.connection.onclose = null;
+            this.connection.close();
+            this.connection = undefined;
+        }
     }
 
     private createMap(): Tilemaps.ObjectLayer | null {
@@ -111,7 +246,7 @@ export class TrainingScene extends Scene {
                 const color = colorProperty.value;
                 const angle = angleProperty.value;
 
-                // O treino usa apeas os pontos azul e vermelho.
+                // O treino usa apenas os pontos azul e vermelho.
                 if (color !== Color.blue && color !== Color.red) continue;
                 if (typeof angle !== 'number') continue;
 
