@@ -21,6 +21,7 @@ internal sealed class HubFixture
     public DeathWallService DeathWall { get; }
     public RoomService Rooms { get; }
     public ChampionshipService Championships { get; }
+    public SeatTransferService SeatTransfers { get; } = new();
     public MatchSettlementService Settlement { get; }
     public GameHub Hub { get; }
     public ServiceProvider Services { get; }
@@ -68,6 +69,7 @@ internal sealed class HubFixture
             Rooms,
             DeathWall,
             Championships,
+            SeatTransfers,
             Settlement)
         {
             Context = new TestHubCallerContext(connectionId),
@@ -96,6 +98,7 @@ internal sealed class HubFixture
             Rooms,
             DeathWall,
             Championships,
+            SeatTransfers,
             Settlement)
         {
             Context = new TestHubCallerContext(connectionId, userId),

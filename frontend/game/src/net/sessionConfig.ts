@@ -10,6 +10,8 @@ export interface SessionConfig {
     mode: GameMode;
     /** Single-use lobby ticket; exchanged for the game's own JWT pair. */
     ticket?: string;
+    /** One-use authorization to transfer the selected seat from lobby to game. */
+    seatTransferToken?: string;
 }
 
 const params = new URLSearchParams(window.location.search);
@@ -21,6 +23,7 @@ export const sessionConfig: SessionConfig = {
     champId: params.get('champId') ?? undefined,
     mode: params.get('mode') === 'championship' ? 'championship' : 'single',
     ticket: params.get('ticket') ?? undefined,
+    seatTransferToken: params.get('seatTransferToken') ?? undefined,
 };
 
 stripTicketFromUrl();

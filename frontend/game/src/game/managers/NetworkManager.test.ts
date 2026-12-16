@@ -246,6 +246,7 @@ describe('NetworkManager projectile lifecycle', () => {
             'room-1',
             'blue',
             'single',
+            undefined,
         );
     });
 

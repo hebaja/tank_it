@@ -17,15 +17,13 @@ import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../auth/AuthContext';
-import type { GameMode, RoomSummary } from '../../net/contracts';
+import type {
+    GameMode,
+    RoomAvailabilityPayload,
+    RoomSummary,
+} from '../../net/contracts';
 import { listRooms } from '../../net/roomsApi';
-import {
-    ColorSwatch,
-    GAME_MODES,
-    labelForColor,
-    labelForMode,
-    TANK_COLORS,
-} from './tanks';
+import { ColorSwatch, GAME_MODES, labelForMode, TANK_COLORS } from './tanks';
 
 const ROOMS_POLL_MS = 5_000;
 
@@ -38,9 +36,12 @@ interface RoomBrowserProps {
     onModeChange: (mode: GameMode) => void;
     roomCode: string;
     onRoomCodeChange: (roomCode: string) => void;
+    availability: RoomAvailabilityPayload | null;
+    checkingAvailability: boolean;
+    onCheckAvailability: (roomCode: string) => void;
     pending: BrowserAction | null;
     onCreate: () => void;
-    onJoin: (roomId: string) => void;
+    onJoin: (roomId: string, color: string) => void;
 }
 
 /** Pre-join view: pick a tank, then create a room, type a code or pick an open room. */
@@ -51,12 +52,22 @@ export function RoomBrowser({
     onModeChange,
     roomCode,
     onRoomCodeChange,
+    availability,
+    checkingAvailability,
+    onCheckAvailability,
     pending,
     onCreate,
     onJoin,
 }: RoomBrowserProps) {
     const busy = pending !== null;
-    const canJoinByCode = !busy && roomCode.trim() !== '';
+    const roomAvailability =
+        availability?.roomId === roomCode.trim() ? availability : null;
+    const canJoinByCode =
+        !busy &&
+        roomAvailability !== null &&
+        !roomAvailability.isStarted &&
+        !roomAvailability.isFull &&
+        roomAvailability.availableColors.includes(color);
 
     return (
         <Stack spacing={2.5}>
@@ -66,7 +77,7 @@ export function RoomBrowser({
                         <TextField
                             id="color"
                             select
-                            label="Tank color"
+                            label="Color for a new room"
                             value={color}
                             onChange={(e) => onColorChange(e.target.value)}
                             fullWidth
@@ -152,17 +163,28 @@ export function RoomBrowser({
                                         onRoomCodeChange(e.target.value)
                                     }
                                     onKeyDown={(e) => {
-                                        if (e.key === 'Enter' && canJoinByCode)
-                                            onJoin(roomCode.trim());
+                                        if (
+                                            e.key === 'Enter' &&
+                                            roomCode.trim()
+                                        )
+                                            onCheckAvailability(
+                                                roomCode.trim(),
+                                            );
                                     }}
                                     fullWidth
                                 />
                                 <Button
                                     variant="outlined"
-                                    onClick={() => onJoin(roomCode.trim())}
-                                    disabled={!canJoinByCode}
+                                    onClick={() =>
+                                        onCheckAvailability(roomCode.trim())
+                                    }
+                                    disabled={
+                                        busy ||
+                                        !roomCode.trim() ||
+                                        checkingAvailability
+                                    }
                                     endIcon={
-                                        pending === 'join' ? (
+                                        checkingAvailability ? (
                                             <CircularProgress
                                                 size={16}
                                                 color="inherit"
@@ -171,9 +193,86 @@ export function RoomBrowser({
                                     }
                                     sx={{ flexShrink: 0, minWidth: 150 }}
                                 >
-                                    {pending === 'join' ? 'Joining…' : 'Join'}
+                                    {checkingAvailability
+                                        ? 'Checking…'
+                                        : 'Check room'}
                                 </Button>
                             </Stack>
+                            {roomAvailability?.isStarted && (
+                                <Typography variant="body2" color="error">
+                                    This match has already started and cannot be
+                                    joined.
+                                </Typography>
+                            )}
+                            {roomAvailability &&
+                                !roomAvailability.isStarted &&
+                                roomAvailability.isFull && (
+                                    <Typography variant="body2" color="error">
+                                        This room is already full.
+                                    </Typography>
+                                )}
+                            {roomAvailability &&
+                                !roomAvailability.isStarted &&
+                                !roomAvailability.isFull && (
+                                    <Stack
+                                        direction={{ xs: 'column', sm: 'row' }}
+                                        spacing={1.5}
+                                    >
+                                        <TextField
+                                            id="join-color"
+                                            select
+                                            label="Available tank color"
+                                            value={color}
+                                            onChange={(e) =>
+                                                onColorChange(e.target.value)
+                                            }
+                                            fullWidth
+                                        >
+                                            {TANK_COLORS.filter((item) =>
+                                                roomAvailability.availableColors.includes(
+                                                    item.value,
+                                                ),
+                                            ).map((item) => (
+                                                <MenuItem
+                                                    key={item.value}
+                                                    value={item.value}
+                                                >
+                                                    <Stack
+                                                        direction="row"
+                                                        spacing={1.5}
+                                                        sx={{
+                                                            alignItems:
+                                                                'center',
+                                                        }}
+                                                    >
+                                                        <ColorSwatch
+                                                            color={item.value}
+                                                            size={14}
+                                                        />
+                                                        <span>
+                                                            {item.label}
+                                                        </span>
+                                                    </Stack>
+                                                </MenuItem>
+                                            ))}
+                                        </TextField>
+                                        <Button
+                                            variant="contained"
+                                            onClick={() =>
+                                                onJoin(roomCode.trim(), color)
+                                            }
+                                            disabled={!canJoinByCode}
+                                            sx={{
+                                                flexShrink: 0,
+                                                minWidth: 150,
+                                            }}
+                                        >
+                                            {pending === 'join'
+                                                ? 'Joining…'
+                                                : 'Join'}
+                                        </Button>
+                                    </Stack>
+                                )}
                         </Stack>
                     </Stack>
                 </CardContent>
@@ -228,7 +327,7 @@ function OpenRooms({
 }: {
     color: string;
     disabled: boolean;
-    onJoin: (roomId: string) => void;
+    onJoin: (roomId: string, color: string) => void;
 }) {
     const { rooms, error, loading, refresh } = useOpenRooms();
 
@@ -299,31 +398,80 @@ function OpenRoomRow({
     room: RoomSummary;
     color: string;
     disabled: boolean;
-    onJoin: (roomId: string) => void;
+    onJoin: (roomId: string, color: string) => void;
 }) {
-    const colorTaken = room.takenColors.includes(color);
+    const availableColors = TANK_COLORS.filter(
+        (item) => !room.takenColors.includes(item.value),
+    );
+    const [selectedColor, setSelectedColor] = useState<string>(
+        () =>
+            availableColors.find((item) => item.value === color)?.value ??
+            availableColors[0]?.value ??
+            '',
+    );
+    const colorAvailable = availableColors.some(
+        (item) => item.value === selectedColor,
+    );
+    useEffect(() => {
+        if (!colorAvailable)
+            setSelectedColor(
+                availableColors.find((item) => item.value === color)?.value ??
+                    availableColors[0]?.value ??
+                    '',
+            );
+    }, [color, colorAvailable, room.takenColors]);
+
     const details = [
         `Host: ${room.hostUsername}`,
         `${room.playerCount}/${room.maxPlayers} players`,
     ];
-    if (colorTaken) details.push(`${labelForColor(color)} is taken`);
+    if (!availableColors.length) details.push('Room is full');
 
     return (
         <ListItem
             divider
             disableGutters
             secondaryAction={
-                <Button
-                    size="small"
-                    variant="outlined"
-                    aria-label={`Join room ${room.roomId}`}
-                    disabled={disabled || colorTaken}
-                    onClick={() => onJoin(room.roomId)}
+                <Stack
+                    direction="row"
+                    spacing={1}
+                    sx={{ alignItems: 'center' }}
                 >
-                    Join
-                </Button>
+                    <TextField
+                        select
+                        size="small"
+                        slotProps={{
+                            select: {
+                                SelectDisplayProps: {
+                                    'aria-label': `Tank color for room ${room.roomId}`,
+                                },
+                            },
+                        }}
+                        value={selectedColor}
+                        onChange={(event) =>
+                            setSelectedColor(event.target.value)
+                        }
+                        disabled={disabled || !availableColors.length}
+                        sx={{ minWidth: 120 }}
+                    >
+                        {availableColors.map((item) => (
+                            <MenuItem key={item.value} value={item.value}>
+                                {item.label}
+                            </MenuItem>
+                        ))}
+                    </TextField>
+                    <Button
+                        size="small"
+                        variant="outlined"
+                        aria-label={`Join room ${room.roomId}`}
+                        disabled={disabled || !colorAvailable}
+                        onClick={() => onJoin(room.roomId, selectedColor)}
+                    >
+                        Join
+                    </Button>
+                </Stack>
             }
-            sx={{ pr: 10 }}
+            sx={{ pr: 25 }}
         >
             <ListItemText
                 primary={

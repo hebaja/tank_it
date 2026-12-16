@@ -70,9 +70,14 @@ public sealed class GameHubLobbyTests
         Assert.Equal(LobbyError.AlreadyStarted.ToMessage(), error.Message);
 
         // The guest's game connection takes over after the redirect.
+        var seatTransferToken = await guest.PrepareSeatTransfer(RoomId);
         var guestGame = fixture.CreateHub(
             "connection-b-game", TestHubCallerContext.UserIdFor("connection-b"));
-        var rejoined = await guestGame.JoinRoom(RoomId, "green", "single");
+        var rejoined = await guestGame.TransferSeat(
+            RoomId,
+            "green",
+            "single",
+            seatTransferToken);
         Assert.True(rejoined.Lobby!.Started);
         fixture.DeathWall.Stop(RoomId);
     }

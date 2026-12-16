@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LobbyPayload, RoomSummary } from '../net/contracts';
+import type {
+    LobbyPayload,
+    RoomAvailabilityPayload,
+    RoomSummary,
+} from '../net/contracts';
 import { renderApp, type RenderedApp } from '../test/appHarness';
 import {
     jsonResponse,
@@ -17,6 +21,8 @@ const fakeHub = vi.hoisted(() => {
         joinError: null as Error | null,
         startMatchError: null as Error | null,
         readyError: null as Error | null,
+        availability: null as
+            ((roomId: string) => RoomAvailabilityPayload) | null,
         /** Lobby the join returns; defaults to me alone, hosting. */
         lobby: null as
             ((roomId: string, color: string, mode: string) => unknown) | null,
@@ -45,6 +51,19 @@ const fakeHub = vi.hoisted(() => {
 
         async stop(): Promise<void> {
             this.stopCalls += 1;
+        }
+
+        async getRoomAvailability(
+            roomId: string,
+        ): Promise<RoomAvailabilityPayload> {
+            return (
+                config.availability?.(roomId) ?? {
+                    roomId,
+                    isStarted: false,
+                    isFull: false,
+                    availableColors: ['blue', 'green', 'red', 'dark'],
+                }
+            );
         }
 
         async joinRoom(roomId: string, color: string, mode: string) {
@@ -179,8 +198,16 @@ async function openLobby(): Promise<RenderedApp> {
     return app;
 }
 
-async function joinByCode(app: RenderedApp, code: string) {
+async function prepareRoomCode(app: RenderedApp, code: string) {
     await app.user.type(app.screen.getByLabelText(/^Room ID/), code);
+    await app.user.click(
+        app.screen.getByRole('button', { name: 'Check room' }),
+    );
+    await app.screen.findByRole('combobox', { name: 'Available tank color' });
+}
+
+async function joinByCode(app: RenderedApp, code: string) {
+    await prepareRoomCode(app, code);
     await app.user.click(app.screen.getByRole('button', { name: 'Join' }));
     return app.screen.findByRole('heading', { name: `Room: ${code}` });
 }
@@ -192,6 +219,7 @@ describe('LobbyScreen', () => {
         fakeHub.config.joinError = null;
         fakeHub.config.startMatchError = null;
         fakeHub.config.readyError = null;
+        fakeHub.config.availability = null;
         fakeHub.config.lobby = null;
         openRooms = [];
         fetchMock = stubFetch((url, init) => {
@@ -240,16 +268,34 @@ describe('LobbyScreen', () => {
         ).toMatchObject({ Authorization: 'Bearer stored-access-token' });
     });
 
-    it('blocks joining a room where my color is taken', async () => {
+    it('offers only untaken colors when joining an open room', async () => {
         openRooms = [room({ takenColors: ['blue', 'green'] })];
         const app = await openLobby();
 
+        await app.user.click(
+            app.screen.getByRole('combobox', {
+                name: 'Tank color for room ABC123',
+            }),
+        );
         expect(
-            await app.screen.findByText(/Blue is taken/),
+            await app.screen.findByRole('option', { name: 'Red' }),
         ).toBeInTheDocument();
         expect(
+            app.screen.getByRole('option', { name: 'Dark' }),
+        ).toBeInTheDocument();
+        expect(app.screen.queryByRole('option', { name: 'Blue' })).toBeNull();
+        expect(app.screen.queryByRole('option', { name: 'Green' })).toBeNull();
+        await app.user.click(app.screen.getByRole('option', { name: 'Dark' }));
+        await app.user.click(
             app.screen.getByRole('button', { name: 'Join room ABC123' }),
-        ).toBeDisabled();
+        );
+
+        expect(
+            await app.screen.findByRole('heading', { name: 'Room: ABC123' }),
+        ).toBeInTheDocument();
+        expect(hub().joins).toEqual([
+            { roomId: 'ABC123', color: 'dark', mode: 'single' },
+        ]);
     });
 
     it('says so when no room is open', async () => {
@@ -296,17 +342,29 @@ describe('LobbyScreen', () => {
     });
 
     it('joins a room by code with the picked tank color', async () => {
+        fakeHub.config.availability = (roomId) => ({
+            roomId,
+            isStarted: false,
+            isFull: false,
+            availableColors: ['red', 'dark'],
+        });
         const app = await openLobby();
 
-        expect(app.screen.getByRole('button', { name: 'Join' })).toBeDisabled();
+        expect(
+            app.screen.getByRole('button', { name: 'Check room' }),
+        ).toBeDisabled();
+        await prepareRoomCode(app, 'squad-42');
         await app.user.click(
-            app.screen.getByRole('combobox', { name: 'Tank color' }),
+            app.screen.getByRole('combobox', { name: 'Available tank color' }),
         );
+        expect(app.screen.queryByRole('option', { name: 'Blue' })).toBeNull();
+        expect(app.screen.queryByRole('option', { name: 'Green' })).toBeNull();
         await app.user.click(
             await app.screen.findByRole('option', { name: 'Red' }),
         );
 
-        await joinByCode(app, 'squad-42');
+        await app.user.click(app.screen.getByRole('button', { name: 'Join' }));
+        await app.screen.findByRole('heading', { name: 'Room: squad-42' });
 
         expect(hub().joins).toEqual([
             { roomId: 'squad-42', color: 'red', mode: 'single' },
@@ -320,7 +378,7 @@ describe('LobbyScreen', () => {
         );
         const app = await openLobby();
 
-        await app.user.type(app.screen.getByLabelText(/^Room ID/), 'FULL01');
+        await prepareRoomCode(app, 'FULL01');
         await app.user.click(app.screen.getByRole('button', { name: 'Join' }));
 
         expect(
@@ -332,6 +390,50 @@ describe('LobbyScreen', () => {
             app.screen.getByRole('heading', { name: 'Ready to roll?' }),
         ).toBeInTheDocument();
         expect(hub().stopCalls).toBe(1);
+    });
+
+    it('shows a full room message and does not offer joining', async () => {
+        fakeHub.config.availability = (roomId) => ({
+            roomId,
+            isStarted: false,
+            isFull: true,
+            availableColors: [],
+        });
+        const app = await openLobby();
+
+        await app.user.type(app.screen.getByLabelText(/^Room ID/), 'FULL01');
+        await app.user.click(
+            app.screen.getByRole('button', { name: 'Check room' }),
+        );
+
+        expect(
+            await app.screen.findByText('This room is already full.'),
+        ).toBeInTheDocument();
+        expect(app.screen.queryByRole('button', { name: 'Join' })).toBeNull();
+        expect(hub().joins).toEqual([]);
+    });
+
+    it('shows that a started match cannot be joined', async () => {
+        fakeHub.config.availability = (roomId) => ({
+            roomId,
+            isStarted: true,
+            isFull: false,
+            availableColors: ['blue', 'green'],
+        });
+        const app = await openLobby();
+
+        await app.user.type(app.screen.getByLabelText(/^Room ID/), 'STARTED');
+        await app.user.click(
+            app.screen.getByRole('button', { name: 'Check room' }),
+        );
+
+        expect(
+            await app.screen.findByText(
+                'This match has already started and cannot be joined.',
+            ),
+        ).toBeInTheDocument();
+        expect(app.screen.queryByRole('button', { name: 'Join' })).toBeNull();
+        expect(hub().joins).toEqual([]);
     });
 
     it('toggles my ready state through the hub', async () => {
@@ -489,6 +591,12 @@ describe('LobbyScreen', () => {
         );
         const app = await openLobby();
 
+        await app.user.click(
+            app.screen.getByRole('button', { name: 'Check room' }),
+        );
+        await app.screen.findByRole('combobox', {
+            name: 'Available tank color',
+        });
         await app.user.click(app.screen.getByRole('button', { name: 'Join' }));
 
         expect(

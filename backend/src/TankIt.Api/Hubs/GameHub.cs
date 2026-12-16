@@ -13,6 +13,7 @@ public class GameHub : Hub<IGameClient>
     private readonly RoomService _rooms;
     private readonly DeathWallService _deathWall;
     private readonly ChampionshipService _championships;
+    private readonly SeatTransferService _seatTransfers;
     private readonly MatchSettlementService _settlement;
 
     public GameHub(
@@ -20,9 +21,10 @@ public class GameHub : Hub<IGameClient>
         RoomService rooms,
         DeathWallService deathWall,
         ChampionshipService championships,
+        SeatTransferService seatTransfers,
         MatchSettlementService settlement)
-        => (_logger, _rooms, _deathWall, _championships, _settlement) =
-            (logger, rooms, deathWall, championships, settlement);
+        => (_logger, _rooms, _deathWall, _championships, _seatTransfers, _settlement) =
+            (logger, rooms, deathWall, championships, seatTransfers, settlement);
 
     public override async Task OnConnectedAsync()
     {
@@ -76,55 +78,153 @@ public class GameHub : Hub<IGameClient>
         await base.OnDisconnectedAsync(exception);
     }
 
-    public async Task<RoomJoinedDto> JoinRoom(string roomId, string color, string mode)
+    public Task<RoomJoinedDto> JoinRoom(string roomId, string color, string mode)
+        => JoinRoomCore(roomId, color, mode, seatTransferToken: null);
+
+    public Task<RoomJoinedDto> TransferSeat(
+        string roomId,
+        string color,
+        string mode,
+        string seatTransferToken)
+    {
+        if (string.IsNullOrWhiteSpace(seatTransferToken))
+            throw new HubException("This seat transfer is invalid or expired.");
+
+        return JoinRoomCore(roomId, color, mode, seatTransferToken);
+    }
+
+    public async Task<RoomAvailabilityDto> GetRoomAvailability(string roomId)
+    {
+        if (string.IsNullOrWhiteSpace(roomId))
+            throw new HubException("roomId is required");
+
+        return await _championships.GetRoomAvailabilityAsync(roomId);
+    }
+
+    public async Task<string> PrepareSeatTransfer(string roomId)
+    {
+        if (string.IsNullOrWhiteSpace(roomId))
+            throw new HubException("roomId is required");
+
+        var (userId, _) = CurrentUser();
+        var player = _rooms.GetRoomPlayers(roomId)
+            .FirstOrDefault(p => p.ConnectionId == Context.ConnectionId);
+        if (player is null || player.UserId != userId)
+            throw new HubException("This connection does not own a seat in this room.");
+
+        var championship = await _championships.GetByRoomIdAsync(roomId)
+            ?? throw new HubException("Championship for this room was not found.");
+        if (!_championships.CanTransferParticipant(championship, userId, player.Color))
+            throw new HubException("This seat cannot be transferred.");
+
+        return _seatTransfers.Issue(
+            roomId,
+            championship.Id,
+            userId,
+            player.Color,
+            Context.ConnectionId);
+    }
+
+    private async Task<RoomJoinedDto> JoinRoomCore(
+        string roomId,
+        string color,
+        string mode,
+        string? seatTransferToken)
     {
         if (string.IsNullOrWhiteSpace(roomId))
             throw new HubException("roomId is required");
         if (string.IsNullOrWhiteSpace(color))
             throw new HubException("color is required");
+        if (!TankColors.IsValid(color))
+            throw new HubException("Invalid tank color.");
 
         var gameMode = GameModeExtensions.FromWireValue(mode);
         var (userId, username) = CurrentUser();
 
-        if (_rooms.TryJoin(roomId, Context.ConnectionId, color, userId, username, gameMode) is LobbyError joinError)
+        var championship = seatTransferToken is null
+            ? (await _championships.GetOrCreateByRoomIdAsync(
+                roomId,
+                _rooms.GetMode(roomId) ?? gameMode)).Championship
+            : await _championships.GetByRoomIdAsync(roomId)
+                ?? throw new HubException("This seat transfer is invalid or expired.");
+
+        string? sourceConnectionId = null;
+        var validSeatTransfer = false;
+        if (seatTransferToken is not null)
+        {
+            if (!_seatTransfers.TryConsume(
+                    seatTransferToken,
+                    roomId,
+                    championship.Id,
+                    userId,
+                    color,
+                    out var originalConnectionId))
+            {
+                throw new HubException("This seat transfer is invalid or expired.");
+            }
+
+            sourceConnectionId = originalConnectionId;
+            validSeatTransfer = true;
+        }
+
+        var admissionResult = AddParticipantResult.InvalidTransfer;
+        LobbyError? AdmitParticipant()
+        {
+            admissionResult = _championships.TryAddParticipant(
+                championship,
+                color,
+                userId,
+                username,
+                validSeatTransfer);
+
+            return admissionResult switch
+            {
+                AddParticipantResult.Added
+                    or AddParticipantResult.AlreadySeated
+                    or AddParticipantResult.Transferred => null,
+                AddParticipantResult.InvalidColor => LobbyError.InvalidColor,
+                AddParticipantResult.MatchStarted => LobbyError.AlreadyStarted,
+                AddParticipantResult.RoomFull => LobbyError.RoomFull,
+                AddParticipantResult.ColorTaken => LobbyError.ColorTaken,
+                AddParticipantResult.InvalidTransfer => LobbyError.InvalidTransfer,
+                _ => LobbyError.InvalidTransfer,
+            };
+        }
+
+        if (_rooms.TryJoin(
+                roomId,
+                Context.ConnectionId,
+                color,
+                userId,
+                username,
+                championship.Mode,
+                AdmitParticipant) is LobbyError joinError)
             throw new HubException(joinError.ToMessage());
 
-        await Groups.AddToGroupAsync(Context.ConnectionId, roomId);
+        if (admissionResult == AddParticipantResult.Transferred)
+        {
+            await Groups.AddToGroupAsync(Context.ConnectionId, roomId);
+            await Groups.RemoveFromGroupAsync(sourceConnectionId!, roomId);
+            _rooms.TransferConnection(
+                roomId,
+                sourceConnectionId!,
+                Context.ConnectionId,
+                color,
+                userId,
+                username);
+
+            await Clients.OthersInGroup(roomId).PlayerLeft(new PlayerLeftDto
+            {
+                ConnectionId = sourceConnectionId!
+            });
+        }
+        else
+        {
+            await Groups.AddToGroupAsync(Context.ConnectionId, roomId);
+        }
+
         _rooms.TrackRoomCreation(roomId);
         _deathWall.EnsureStarted(roomId);
-
-        // A room created over REST fixed its mode; the requested one only
-        // applies to a room this join creates.
-        var (championship, created) = await _championships.GetOrCreateByRoomIdAsync(
-            roomId, _rooms.GetMode(roomId) ?? gameMode);
-
-        // Upsert by user: the lobby and game connections of the same player both
-        // join after the redirect. Fall back to an unclaimed seat of the same
-        // color (e.g. one restored from an older, anonymous save).
-        lock (championship)
-        {
-            var seat = championship.Participants.FirstOrDefault(p => p.UserId == userId)
-                ?? championship.Participants.FirstOrDefault(
-                    p => p.TankColor == color && p.UserId is null && !p.IsAi);
-
-            if (seat is null)
-            {
-                championship.Participants.Add(new ChampionshipParticipant
-                {
-                    Id = Guid.NewGuid(),
-                    ChampionshipId = championship.Id,
-                    UserId = userId,
-                    Username = username,
-                    IsAi = false,
-                    TankColor = color,
-                });
-            }
-            else
-            {
-                seat.UserId = userId;
-                seat.Username = username;
-            }
-        }
 
         await _championships.PersistAsync(championship);
 
