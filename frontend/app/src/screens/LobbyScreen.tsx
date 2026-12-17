@@ -2,6 +2,7 @@ import Alert from '@mui/material/Alert';
 import CircularProgress from '@mui/material/CircularProgress';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
+import { GameControls } from '../components/GameControls';
 import { useEffect, useRef, useState } from 'react';
 import { createGameTicket } from '../auth/api';
 import { useAuth } from '../auth/AuthContext';
@@ -350,6 +351,8 @@ export function LobbyScreen() {
                     <CircularProgress aria-label="Loading room" />
                 </Stack>
             )}
+
+            <GameControls />
         </Stack>
     );
 }

@@ -24,6 +24,7 @@ import { RegisterScreen } from './screens/RegisterScreen';
 import { LandingScreen } from './screens/LandingScreen';
 import { TopBar } from './components/TopBar';
 import { LobbyScreen } from './screens/LobbyScreen';
+import { LocalPlayScreen } from './screens/LocalPlayScreen';
 import { TermsProvider } from './terms/TermsContext';
 import theme from './theme';
 
@@ -87,10 +88,8 @@ function AuthScreen() {
 const TITLES: Record<string, string> = {
     '/lobby': 'Tank It! — Lobby',
     '/login': 'Tank It! — Sign in',
+    '/local': 'Tank It! — Local play',
 };
-
-/** Local play is not implemented yet. */
-const handleLocalPlay = () => {};
 
 interface AppLayoutProps {
     onHome: () => void;
@@ -140,6 +139,15 @@ function LobbyRoute() {
     );
 }
 
+/** Local play route: CPU tanks, no session needed. */
+function LocalPlayRoute() {
+    return (
+        <Container maxWidth="sm" sx={{ py: { xs: 3, sm: 5 } }}>
+            <LocalPlayScreen />
+        </Container>
+    );
+}
+
 function AppRoutes() {
     const { status, logout, notice, ensureSession } = useAuth();
     const navigate = useNavigate();
@@ -176,6 +184,10 @@ function AppRoutes() {
         // Keep the query string: the game sends players back to
         // /?roomId=…&color=…&mode=… and the lobby prefills from it.
         navigate({ pathname: '/lobby', search });
+    };
+
+    const handleLocalPlay = () => {
+        navigate('/local');
     };
 
     if (status === 'loading') {
@@ -221,6 +233,7 @@ function AppRoutes() {
                 />
                 {/* Online play is open without a session. */}
                 <Route path="/lobby" element={<LobbyRoute />} />
+                <Route path="/local" element={<LocalPlayRoute />} />
             </Route>
             {/* Boot already rewrote the URL with history.replaceState, which
                 the router does not observe; sync it back to home. */}
