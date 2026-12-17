@@ -246,6 +246,11 @@ public class RoomServiceTests
             NullLogger<ChampionshipService>.Instance,
             Moq.Mock.Of<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>()
         );
-        return new RoomService(new MapService(), deathWall, championships, NullLogger<RoomService>.Instance);
+        return new RoomService(
+            new MapService(),
+            deathWall,
+            championships,
+            new MatchTankStateService(),
+            NullLogger<RoomService>.Instance);
     }
 }

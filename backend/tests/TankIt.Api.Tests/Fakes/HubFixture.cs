@@ -23,8 +23,8 @@ internal sealed class HubFixture
     public ChampionshipService Championships { get; }
     public SeatTransferService SeatTransfers { get; } = new();
     public MatchSettlementService Settlement { get; }
-    public RoomGameStateService GameState { get; } = new();
     public ReconnectGraceService ReconnectGrace { get; }
+    public MatchTankStateService MatchTankState { get; }
     public GameHub Hub { get; }
     public ServiceProvider Services { get; }
 
@@ -50,10 +50,12 @@ internal sealed class HubFixture
         Championships = new ChampionshipService(
             NullLogger<ChampionshipService>.Instance,
             Services.GetRequiredService<IServiceScopeFactory>());
+        MatchTankState = new MatchTankStateService();
         Rooms = new RoomService(
             new MapService(),
             DeathWall,
             Championships,
+            MatchTankState,
             NullLogger<RoomService>.Instance);
         Settlement = new MatchSettlementService(
             Championships,
@@ -76,9 +78,9 @@ internal sealed class HubFixture
             Championships,
             SeatTransfers,
             Settlement,
-            GameState,
             ReconnectGrace,
-            HubContext.Object)
+            HubContext.Object,
+            MatchTankState)
         {
             Context = new TestHubCallerContext(connectionId),
             Clients = Clients.Object,
@@ -108,9 +110,9 @@ internal sealed class HubFixture
             Championships,
             SeatTransfers,
             Settlement,
-            GameState,
             ReconnectGrace,
-            HubContext.Object)
+            HubContext.Object,
+            MatchTankState)
         {
             Context = new TestHubCallerContext(connectionId, userId),
             Clients = Clients.Object,
@@ -137,4 +139,12 @@ internal sealed class HubFixture
         Clients.Setup(c => c.Group(roomId)).Returns(Captured);
         HubContext.Setup(c => c.Clients.Group(roomId)).Returns(Captured);
     }
+
+    public void TrackPlayer(string roomId, string connectionId, string color)
+        => Rooms.TrackJoin(
+            roomId,
+            connectionId,
+            color,
+            TestHubCallerContext.UserIdFor(connectionId),
+            $"user_{connectionId}");
 }

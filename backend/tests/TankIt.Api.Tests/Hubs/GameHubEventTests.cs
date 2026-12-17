@@ -13,6 +13,7 @@ public sealed class GameHubEventTests
     public async Task TankMove_BroadcastsMovementToOtherRoomMembers()
     {
         var fixture = new HubFixture();
+        fixture.TrackPlayer(RoomId, HubFixture.DefaultConnectionId, "blue");
         var request = new TankMoveRequest
         {
             RoomId = RoomId,

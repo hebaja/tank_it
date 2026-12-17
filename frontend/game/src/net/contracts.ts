@@ -19,16 +19,6 @@ export interface PlayerInfo {
     isConnected?: boolean;
 }
 
-export interface RoomGameSnapshot {
-    matchId?: string | null;
-    tankPositions: TankMovePayload[];
-    destroyedBlocks: BlockDestroyPayload[];
-    destroyedBarrels: number[];
-    destroyedTanks: TankDestroyPayload[];
-    tankScore: TankScoreInfo[];
-    activeColors: Color[];
-}
-
 export interface TankInfoPayload {
     roomId: string;
     color: string;
@@ -43,7 +33,27 @@ export interface RoomJoinedPayload {
     randomBarrelPositions: Position[];
     championshipId: string;
     mode: GameMode;
-    gameSnapshot?: RoomGameSnapshot;
+    matchState?: MatchStatePayload | null;
+    matchEnded?: MatchEndedPayload | null;
+    destroyedBlockTiles?: { tileX: number; tileY: number }[];
+    destroyedBarrelIndices?: number[];
+    tankScore?: TankScoreInfo[];
+}
+
+export interface MatchTankStatePayload {
+    color: string;
+    isAlive: boolean;
+    position?: Position | null;
+    rotation?: number | null;
+    ammoCount: number;
+    ammoGaugeWidth: number;
+    canFire: boolean;
+    rechargeRemainingMs: number;
+}
+
+export interface MatchStatePayload {
+    matchId: string;
+    tanks: MatchTankStatePayload[];
 }
 
 export interface PlayerJoinedPayload {
@@ -52,6 +62,20 @@ export interface PlayerJoinedPayload {
     userId?: string;
     username?: string;
     championshipId?: string;
+    isAlive?: boolean;
+    position?: Position | null;
+    rotation?: number | null;
+    ammoCount?: number;
+    ammoGaugeWidth?: number;
+    canFire?: boolean;
+    rechargeRemainingMs?: number;
+}
+
+export interface AmmoStatePayload {
+    ammoCount: number;
+    ammoGaugeWidth: number;
+    canFire: boolean;
+    rechargeRemainingMs: number;
 }
 
 export interface PlayerDisconnectedPayload {

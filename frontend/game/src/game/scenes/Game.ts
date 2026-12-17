@@ -581,24 +581,89 @@ export class Game extends Scene {
         this.barrelPos = payload.randomBarrelPositions;
         this.championshipId = payload.championshipId;
 
-        const playersByColor = new Map<string, PlayerInfo>();
-        for (const player of payload.players)
-            if (!playersByColor.has(player.color))
-                playersByColor.set(player.color, player);
+        if (payload.matchEnded) {
+            this.events.emit(GameEvent.MatchEnded, payload.matchEnded);
+            return;
+        }
 
-        if (playersByColor.size !== payload.players.length)
-            console.warn(
-                `[RoomJoined] Duplicate player colors in room ${payload.roomId}; spawning one tank per color`,
+        if (payload.matchState) {
+            this.activeColors = new Set(
+                payload.matchState.tanks
+                    .filter((tank) => tank.isAlive)
+                    .map((tank) => tank.color as Color),
             );
 
-        for (const player of playersByColor.values())
-            this.ensureTank(
-                player.color as Color,
-                player.color === sessionConfig.localColor,
-            )?.setAlpha(player.isConnected === false ? 0.45 : 1);
+            for (const tankState of payload.matchState.tanks) {
+                if (!tankState.isAlive) {
+                    // A transport reconnect keeps the scene, so drop tanks
+                    // that died while this client was offline.
+                    const color = tankState.color as Color;
+                    this.tankRoster.get(color)?.destroy();
+                    this.tankRoster.delete(color);
+                    continue;
+                }
+
+                const color = tankState.color as Color;
+                const tank = this.ensureTank(
+                    color,
+                    color === sessionConfig.localColor,
+                );
+                if (tank) {
+                    if (tankState.position && tankState.rotation != null)
+                        tank.restoreState(
+                            tankState.position.x,
+                            tankState.position.y,
+                            tankState.rotation,
+                        );
+                    tank.restoreAmmoState(tankState);
+                }
+            }
+        } else {
+            const playersByColor = new Map<string, PlayerInfo>();
+            for (const player of payload.players)
+                if (!playersByColor.has(player.color))
+                    playersByColor.set(player.color, player);
+
+            if (playersByColor.size !== payload.players.length)
+                console.warn(
+                    `[RoomJoined] Duplicate player colors in room ${payload.roomId}; spawning one tank per color`,
+                );
+
+            for (const player of playersByColor.values())
+                this.ensureTank(
+                    player.color as Color,
+                    player.color === sessionConfig.localColor,
+                )?.setAlpha(player.isConnected === false ? 0.45 : 1);
+        }
+
+        if (payload.mode === 'championship')
+            this.events.emit(
+                GameEvent.UpdateChampionshipSceneScore,
+                payload.tankScore ?? [],
+            );
 
         if (this.map) {
             this.createBarrels(this.map);
+            this.speedSystem.clearOilGroup();
+            const destroyedBarrels = new Set(
+                payload.destroyedBarrelIndices ?? [],
+            );
+            this.barrelGroup.getChildren().forEach((child) => {
+                const barrel = child as Barrel;
+                const index = barrel.getIndex();
+                if (!destroyedBarrels.has(index)) return;
+                barrel.destroy();
+                const position = this.barrelPos[index];
+                if (!position) return;
+                this.speedSystem.addOil(
+                    this.map.tileToWorldX(position.x)! + this.map.tileWidth / 2,
+                    this.map.tileToWorldY(position.y)! +
+                        this.map.tileHeight / 2,
+                );
+            });
+            for (const tile of payload.destroyedBlockTiles ?? [])
+                this.blocksLayer.removeTileAt(tile.tileX, tile.tileY);
+
             if (!this.deathWallManager) {
                 this.deathWallManager = new DeathWallManager(
                     this,
@@ -612,56 +677,32 @@ export class Game extends Scene {
                 this.deathWallManager.reset(payload.deathWallStep);
             }
         }
-
-        const snapshot = payload.gameSnapshot;
-        if (!snapshot?.matchId) return;
-        this.activeColors = snapshot.activeColors?.length
-            ? new Set(snapshot.activeColors)
-            : null;
-
-        // A full page reload starts from the original map; a transport reconnect
-        // may reuse a map that already contains local destruction effects.
-        for (let row = 0; row < this.blocksInitialState.length; row++) {
-            for (
-                let col = 0;
-                col < this.blocksInitialState[row].length;
-                col++
-            ) {
-                const tileIndex = this.blocksInitialState[row][col];
-                if (tileIndex === -1) this.blocksLayer.removeTileAt(col, row);
-                else this.blocksLayer.putTileAt(tileIndex, col, row);
-            }
-        }
-        for (const block of snapshot.destroyedBlocks)
-            this.blocksLayer.removeTileAt(block.tileX, block.tileY);
-
-        for (const tankState of snapshot.tankPositions)
-            this.tankRoster.get(tankState.playerId)?.restorePosition(tankState);
-
-        const destroyedColors = new Set(
-            snapshot.destroyedTanks.map((tank) => tank.color),
-        );
-        for (const color of destroyedColors) {
-            this.tankRoster.get(color as Color)?.destroy();
-            this.tankRoster.delete(color as Color);
-        }
-        for (const barrelIndex of snapshot.destroyedBarrels) {
-            const barrel = this.barrelGroup
-                .getChildren()
-                .find((child) => (child as Barrel).getIndex() === barrelIndex);
-            if (barrel) this.barrelGroup.remove(barrel, true, true);
-        }
-        if (snapshot.tankScore?.length)
-            this.events.emit(
-                GameEvent.UpdateChampionshipSceneScore,
-                snapshot.tankScore,
-            );
     };
 
     private handlePlayerJoined = (payload: PlayerJoinedPayload) => {
         const color = payload.color as Color;
-        if (!this.isActive(color)) return;
-        this.ensureTank(color, false);
+        if (!this.isActive(color) || payload.isAlive === false) return;
+        const tank = this.ensureTank(color, false);
+        if (tank) {
+            if (payload.position && payload.rotation != null)
+                tank.restoreState(
+                    payload.position.x,
+                    payload.position.y,
+                    payload.rotation,
+                );
+            if (
+                payload.ammoCount != null &&
+                payload.ammoGaugeWidth != null &&
+                payload.canFire != null &&
+                payload.rechargeRemainingMs != null
+            )
+                tank.restoreAmmoState({
+                    ammoCount: payload.ammoCount,
+                    ammoGaugeWidth: payload.ammoGaugeWidth,
+                    canFire: payload.canFire,
+                    rechargeRemainingMs: payload.rechargeRemainingMs,
+                });
+        }
     };
 
     private handlePlayerDisconnected = (payload: PlayerDisconnectedPayload) =>
