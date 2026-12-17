@@ -69,7 +69,7 @@ public sealed class GameHubIntegrationTests
         await using var departing = host.CreateConnection();
         await using var remaining = host.CreateConnection();
         var roomId = Guid.NewGuid().ToString("N");
-        var playerLeft = NewSignal<PlayerLeftDto>(remaining, "PlayerLeft");
+        var playerDisconnected = NewSignal<PlayerDisconnectedDto>(remaining, "PlayerDisconnected");
 
         await departing.StartAsync();
         var departedRoom = await departing.InvokeAsync<RoomJoinedDto>(
@@ -82,9 +82,9 @@ public sealed class GameHubIntegrationTests
 
         await departing.StopAsync();
 
-        Assert.Equal(
-            departedRoom.ConnectionId,
-            (await playerLeft.Task.WaitAsync(TimeSpan.FromSeconds(5))).ConnectionId);
+        var disconnected = await playerDisconnected.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("blue", disconnected.Color);
+        Assert.Equal((int)ReconnectGraceService.GracePeriod.TotalSeconds, disconnected.GracePeriodSeconds);
     }
 
     private static TaskCompletionSource<T> NewSignal<T>(HubConnection connection, string name)
@@ -128,6 +128,8 @@ public sealed class GameHubIntegrationTests
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddSingleton(new MatchSettlementOptions());
             builder.Services.AddSingleton<MatchSettlementService>();
+            builder.Services.AddSingleton<RoomGameStateService>();
+            builder.Services.AddSingleton<ReconnectGraceService>();
 
             var application = builder.Build();
             application.UseAuthentication();

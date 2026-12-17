@@ -8,6 +8,8 @@ internal sealed class RecordingGameClient : IGameClient
     public List<TankMoveRequest> TankMoves { get; } = [];
     public List<PlayerJoinedDto> PlayerJoins { get; } = [];
     public List<PlayerLeftDto> PlayerLeaves { get; } = [];
+    public List<PlayerDisconnectedDto> PlayerDisconnects { get; } = [];
+    public List<PlayerDisconnectedDto> PlayerReconnects { get; } = [];
     public List<LobbyDto> LobbyUpdates { get; } = [];
     public List<MatchStartedDto> MatchStarts { get; } = [];
     public List<ChampionshipMatchInfoDto> MatchEnds { get; } = [];
@@ -37,6 +39,18 @@ internal sealed class RecordingGameClient : IGameClient
     public Task PlayerLeft(PlayerLeftDto payload)
     {
         PlayerLeaves.Add(payload);
+        return Task.CompletedTask;
+    }
+
+    public Task PlayerDisconnected(PlayerDisconnectedDto payload)
+    {
+        PlayerDisconnects.Add(payload);
+        return Task.CompletedTask;
+    }
+
+    public Task PlayerReconnected(PlayerDisconnectedDto payload)
+    {
+        PlayerReconnects.Add(payload);
         return Task.CompletedTask;
     }
 

@@ -34,6 +34,8 @@ export const GameEvent = {
     AmmoBarComplete: 'ammo_bar_complete',
     ProjectileHitProjectile: 'projectile_hit_projectile',
     PlayerJoined: 'player_joined',
+    PlayerDisconnected: 'player_disconnected',
+    PlayerReconnected: 'player_reconnected',
     MatchEnded: 'match_ended',
     ChampNextMatchRequested: 'champ_next_match_requested',
     ChampionshipFinishRequested: 'champ_finish_requested',

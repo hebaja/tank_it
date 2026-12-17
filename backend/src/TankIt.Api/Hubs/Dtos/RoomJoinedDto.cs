@@ -13,4 +13,5 @@ public sealed class RoomJoinedDto
     public PlayerInfo[] Players { get; init; } = [];
     public int DeathWallStep { get; init; } = -1;
     public LobbyDto? Lobby { get; init; }
+    public RoomGameSnapshot GameSnapshot { get; init; } = new();
 }

@@ -11,6 +11,7 @@ import type {
     MatchEndedPayload,
     MatchStartedPayload,
     PlayerJoinedPayload,
+    PlayerDisconnectedPayload,
     ProjectilePayload,
     ProjectilesCollidePayload,
     RoomJoinedPayload,
@@ -41,8 +42,13 @@ export class NetworkManager {
         this.hub.onProjectilesCollided(this.handleProjectilesCollided);
         this.hub.onMatchEnded(this.handleMatchEnded);
         this.hub.onPlayerJoined(this.handlePlayerJoined);
+        this.hub.onPlayerDisconnected(this.handlePlayerDisconnected);
+        this.hub.onPlayerReconnected(this.handlePlayerReconnected);
         this.hub.onChampionshipFinished(this.handleChampionshipFinished);
         this.hub.onProjectileFireFailed(this.handleProjectileFireFailed);
+        this.hub.onRoomRejoined((dto) =>
+            this.scene.events.emit(GameEvent.RoomJoined, dto),
+        );
         this.scene.events.on(
             GameEvent.TankMove,
             this.handleLocalTankMove,
@@ -133,6 +139,10 @@ export class NetworkManager {
         this.scene.events.emit(GameEvent.MatchStarted, payload);
     private handlePlayerJoined = (payload: PlayerJoinedPayload) =>
         this.scene.events.emit(GameEvent.PlayerJoined, payload);
+    private handlePlayerDisconnected = (payload: PlayerDisconnectedPayload) =>
+        this.scene.events.emit(GameEvent.PlayerDisconnected, payload);
+    private handlePlayerReconnected = (payload: PlayerDisconnectedPayload) =>
+        this.scene.events.emit(GameEvent.PlayerReconnected, payload);
 
     private handleRestartRequested = () => {
         this.hub.sendStartMatch(sessionConfig.roomId, sessionConfig.champId);
@@ -257,6 +267,9 @@ export class NetworkManager {
         this.hub.offMatchEnded(this.handleMatchEnded);
         this.hub.offChampionshipFinished(this.handleChampionshipFinished);
         this.hub.offProjectileFireFailed(this.handleProjectileFireFailed);
+        this.hub.offPlayerJoined(this.handlePlayerJoined);
+        this.hub.offPlayerDisconnected(this.handlePlayerDisconnected);
+        this.hub.offPlayerReconnected(this.handlePlayerReconnected);
         this.hub
             .leaveRoom(sessionConfig.roomId, sessionConfig.champId)
             .catch(() => {});

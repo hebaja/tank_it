@@ -9,6 +9,7 @@ import type {
     MatchEndedPayload,
     MatchStartedPayload,
     PlayerJoinedPayload,
+    PlayerDisconnectedPayload,
     ProjectilePayload,
     ProjectilesCollidePayload,
     RoomJoinedPayload,
@@ -25,6 +26,8 @@ export class GameHubConnection {
     private conn: signalR.HubConnection;
     private started: Promise<void> | null = null;
     private connectionId: string | null = null;
+    private onRoomRejoinedCallback?: (payload: RoomJoinedPayload) => void;
+    private lastJoin?: { roomId: string; color: string; mode: GameMode };
 
     /**
      * @param accessTokenFactory Called on every (re)connect; the hub requires
@@ -36,12 +39,26 @@ export class GameHubConnection {
     ) {
         this.conn = new signalR.HubConnectionBuilder()
             .withUrl(hubUrl, accessTokenFactory ? { accessTokenFactory } : {})
-            .withAutomaticReconnect()
+            .withAutomaticReconnect([0, 2_000, 5_000, 8_000])
             .build();
+        this.conn.onreconnected(async () => {
+            if (!this.lastJoin) return;
+            try {
+                const { roomId, color, mode } = this.lastJoin;
+                const joined = await this.joinRoom(roomId, color, mode);
+                this.onRoomRejoinedCallback?.(joined);
+            } catch (error) {
+                console.warn('[GameHubConnection] room rejoin failed', error);
+            }
+        });
     }
 
     getConnectionId(): string | null {
         return this.connectionId;
+    }
+
+    onRoomRejoined(callback: (payload: RoomJoinedPayload) => void): void {
+        this.onRoomRejoinedCallback = callback;
     }
 
     async start(): Promise<void> {
@@ -60,6 +77,7 @@ export class GameHubConnection {
         mode: GameMode,
         seatTransferToken?: string,
     ): Promise<RoomJoinedPayload> {
+        this.lastJoin = { roomId, color, mode };
         const joined = await this.conn.invoke<RoomJoinedPayload>(
             seatTransferToken ? 'TransferSeat' : 'JoinRoom',
             roomId,
@@ -263,6 +281,18 @@ export class GameHubConnection {
     }
     offPlayerJoined(cb: (p: PlayerJoinedPayload) => void): void {
         this.conn.off('PlayerJoined', cb);
+    }
+    onPlayerDisconnected(cb: (p: PlayerDisconnectedPayload) => void): void {
+        this.conn.on('PlayerDisconnected', cb);
+    }
+    offPlayerDisconnected(cb: (p: PlayerDisconnectedPayload) => void): void {
+        this.conn.off('PlayerDisconnected', cb);
+    }
+    onPlayerReconnected(cb: (p: PlayerDisconnectedPayload) => void): void {
+        this.conn.on('PlayerReconnected', cb);
+    }
+    offPlayerReconnected(cb: (p: PlayerDisconnectedPayload) => void): void {
+        this.conn.off('PlayerReconnected', cb);
     }
     onChampionshipFinished(cb: (p: ChampionshipFinishedPayload) => void): void {
         this.conn.on('ChampionshipFinished', cb);
