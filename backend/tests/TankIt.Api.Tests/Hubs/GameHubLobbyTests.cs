@@ -83,6 +83,33 @@ public sealed class GameHubLobbyTests
     }
 
     [Fact]
+    public async Task JoinRoom_AfterStart_LetsADisconnectedSeatOwnerRejoin()
+    {
+        var fixture = new HubFixture();
+        var joined = await fixture.Hub.JoinRoom(RoomId, "blue", "single");
+        var guest = fixture.CreateHub("connection-b");
+        await guest.JoinRoom(RoomId, "green", "single");
+        await fixture.StartFromLobbyAsync(joined.ChampionshipId!.Value.ToString(), guest);
+        var guestUserId = TestHubCallerContext.UserIdFor("connection-b");
+
+        // A page reload drops the connection; the new one has no seat transfer token.
+        await guest.OnDisconnectedAsync(null);
+
+        var wrongColor = await Assert.ThrowsAsync<HubException>(
+            () => fixture.CreateHub("connection-b-reload", guestUserId)
+                .JoinRoom(RoomId, "red", "single"));
+        Assert.Equal(LobbyError.AlreadyStarted.ToMessage(), wrongColor.Message);
+
+        var rejoined = await fixture.CreateHub("connection-b-reload", guestUserId)
+            .JoinRoom(RoomId, "green", "single");
+
+        Assert.True(rejoined.Lobby!.Started);
+        Assert.Equal(joined.ChampionshipId, rejoined.ChampionshipId);
+        Assert.Equal("green", Assert.Single(fixture.Captured.PlayerReconnects).Color);
+        fixture.DeathWall.Stop(RoomId);
+    }
+
+    [Fact]
     public async Task SetReady_BroadcastsTheNewLobby()
     {
         var fixture = new HubFixture();

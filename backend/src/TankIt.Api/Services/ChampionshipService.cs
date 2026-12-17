@@ -371,17 +371,24 @@ public sealed class ChampionshipService(
                 return AddParticipantResult.Transferred;
             }
 
-            if (HasStarted(championship))
-                return AddParticipantResult.MatchStarted;
+            var started = HasStarted(championship);
 
-            if (existingUserSeat is not null)
+            // A seat owner may come back to a running match (page reload or a
+            // transport reconnect) with their own color; anyone else is a late join.
+            if (existingUserSeat is not null
+                && championship.Status != ChampionshipStatus.Completed)
             {
                 if (existingUserSeat.TankColor != color)
-                    return AddParticipantResult.ColorTaken;
+                    return started
+                        ? AddParticipantResult.MatchStarted
+                        : AddParticipantResult.ColorTaken;
 
                 existingUserSeat.Username = username;
                 return AddParticipantResult.AlreadySeated;
             }
+
+            if (started)
+                return AddParticipantResult.MatchStarted;
 
             var occupiedColors = championship.Participants.Select(p => p.TankColor).Distinct(StringComparer.Ordinal).Count();
 
