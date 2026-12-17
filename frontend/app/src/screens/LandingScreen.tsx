@@ -1,4 +1,3 @@
-import AccountCircleOutlinedIcon from '@mui/icons-material/AccountCircleOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Container from '@mui/material/Container';
@@ -19,72 +18,20 @@ export function LandingScreen({
     onLocalPlay,
     onOnlinePlay,
 }: LandingScreenProps) {
-    const { session, status } = useAuth();
+    const { status } = useAuth();
     const { openTerms } = useTerms();
-    const username = session?.username ?? '';
-    // Guests have a session (and a generated name) but are not signed in.
-    const hasName = username.length > 0;
     const authenticated = status === 'authenticated';
-    const initial = username.charAt(0).toUpperCase() || '?';
 
     return (
         <Box
             sx={{
-                minHeight: '100vh',
+                flexGrow: 1,
                 display: 'flex',
                 flexDirection: 'column',
                 px: { xs: 2, sm: 3, md: 4 },
                 py: { xs: 2, sm: 3 },
             }}
         >
-            {/* User info lives in the top-right corner, per the landing layout. */}
-            <Box
-                sx={{
-                    display: 'flex',
-                    justifyContent: 'flex-end',
-                    alignItems: 'center',
-                    gap: 1,
-                    minHeight: 40,
-                }}
-            >
-                {hasName ? (
-                    <>
-                        <Box
-                            sx={{
-                                width: 32,
-                                height: 32,
-                                borderRadius: '50%',
-                                bgcolor: 'grey.800',
-                                display: 'grid',
-                                placeItems: 'center',
-                                fontSize: 14,
-                                fontWeight: 700,
-                            }}
-                        >
-                            {initial}
-                        </Box>
-                        <Typography
-                            variant="body2"
-                            color="text.secondary"
-                            noWrap
-                            sx={{ maxWidth: 160 }}
-                        >
-                            {username}
-                        </Typography>
-                    </>
-                ) : (
-                    <>
-                        <AccountCircleOutlinedIcon
-                            fontSize="small"
-                            sx={{ color: 'text.secondary' }}
-                        />
-                        <Typography variant="body2" color="text.secondary">
-                            Guest
-                        </Typography>
-                    </>
-                )}
-            </Box>
-
             <Container
                 maxWidth={false}
                 sx={{
@@ -102,8 +49,8 @@ export function LandingScreen({
                     variant="h1"
                     sx={{
                         position: 'absolute',
-                        width: 1,
-                        height: 1,
+                        width: '1px',
+                        height: '1px',
                         padding: 0,
                         margin: -1,
                         overflow: 'hidden',
@@ -121,7 +68,18 @@ export function LandingScreen({
                     alt="Tank It! — blue and red tanks facing off"
                     sx={{
                         width: '100%',
-                        maxWidth: { xs: 420, sm: 560, md: 720 },
+                        // From md up, also cap the width by the height left
+                        // under the top bar (image aspect ≈ 1.777), so the
+                        // landing never needs a scrollbar.
+                        maxWidth: {
+                            xs: 420,
+                            sm: 560,
+                            md: 'min(1100px, calc((100vh - 190px) * 1.777))',
+                        },
+                        // Side by side with the buttons, shrink to the width
+                        // left over instead of squeezing the button column.
+                        minWidth: 0,
+                        flex: { md: '1 1 0' },
                         height: 'auto',
                         display: 'block',
                         borderRadius: 2,
@@ -135,21 +93,24 @@ export function LandingScreen({
                     sx={{
                         width: '100%',
                         maxWidth: 320,
+                        flexShrink: 0,
                         alignItems: 'stretch',
                     }}
                 >
                     <Button
-                        variant="outlined"
+                        variant="contained"
                         size="large"
                         onClick={onLoginLogout}
+                        color="primary"
                         fullWidth
                     >
                         {authenticated ? 'Logout' : 'Login'}
                     </Button>
                     <Button
-                        variant="outlined"
+                        variant="contained"
                         size="large"
                         onClick={onLocalPlay}
+                        color="info"
                         fullWidth
                     >
                         Local Play
@@ -158,6 +119,7 @@ export function LandingScreen({
                         variant="contained"
                         size="large"
                         onClick={onOnlinePlay}
+                        color="warning"
                         fullWidth
                     >
                         Online Play
