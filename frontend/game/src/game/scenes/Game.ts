@@ -594,7 +594,14 @@ export class Game extends Scene {
             );
 
             for (const tankState of payload.matchState.tanks) {
-                if (!tankState.isAlive) continue;
+                if (!tankState.isAlive) {
+                    // A transport reconnect keeps the scene, so drop tanks
+                    // that died while this client was offline.
+                    const color = tankState.color as Color;
+                    this.tankRoster.get(color)?.destroy();
+                    this.tankRoster.delete(color);
+                    continue;
+                }
 
                 const color = tankState.color as Color;
                 const tank = this.ensureTank(
@@ -637,6 +644,7 @@ export class Game extends Scene {
 
         if (this.map) {
             this.createBarrels(this.map);
+            this.speedSystem.clearOilGroup();
             const destroyedBarrels = new Set(
                 payload.destroyedBarrelIndices ?? [],
             );
@@ -669,50 +677,6 @@ export class Game extends Scene {
                 this.deathWallManager.reset(payload.deathWallStep);
             }
         }
-
-        const snapshot = payload.gameSnapshot;
-        if (!snapshot?.matchId) return;
-        this.activeColors = snapshot.activeColors?.length
-            ? new Set(snapshot.activeColors)
-            : null;
-
-        // A full page reload starts from the original map; a transport reconnect
-        // may reuse a map that already contains local destruction effects.
-        for (let row = 0; row < this.blocksInitialState.length; row++) {
-            for (
-                let col = 0;
-                col < this.blocksInitialState[row].length;
-                col++
-            ) {
-                const tileIndex = this.blocksInitialState[row][col];
-                if (tileIndex === -1) this.blocksLayer.removeTileAt(col, row);
-                else this.blocksLayer.putTileAt(tileIndex, col, row);
-            }
-        }
-        for (const block of snapshot.destroyedBlocks)
-            this.blocksLayer.removeTileAt(block.tileX, block.tileY);
-
-        for (const tankState of snapshot.tankPositions)
-            this.tankRoster.get(tankState.playerId)?.restorePosition(tankState);
-
-        const destroyedColors = new Set(
-            snapshot.destroyedTanks.map((tank) => tank.color),
-        );
-        for (const color of destroyedColors) {
-            this.tankRoster.get(color as Color)?.destroy();
-            this.tankRoster.delete(color as Color);
-        }
-        for (const barrelIndex of snapshot.destroyedBarrels) {
-            const barrel = this.barrelGroup
-                .getChildren()
-                .find((child) => (child as Barrel).getIndex() === barrelIndex);
-            if (barrel) this.barrelGroup.remove(barrel, true, true);
-        }
-        if (snapshot.tankScore?.length)
-            this.events.emit(
-                GameEvent.UpdateChampionshipSceneScore,
-                snapshot.tankScore,
-            );
     };
 
     private handlePlayerJoined = (payload: PlayerJoinedPayload) => {

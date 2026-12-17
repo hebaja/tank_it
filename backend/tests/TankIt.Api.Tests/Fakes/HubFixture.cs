@@ -23,7 +23,6 @@ internal sealed class HubFixture
     public ChampionshipService Championships { get; }
     public SeatTransferService SeatTransfers { get; } = new();
     public MatchSettlementService Settlement { get; }
-    public RoomGameStateService GameState { get; } = new();
     public ReconnectGraceService ReconnectGrace { get; }
     public MatchTankStateService MatchTankState { get; }
     public GameHub Hub { get; }
@@ -79,7 +78,6 @@ internal sealed class HubFixture
             Championships,
             SeatTransfers,
             Settlement,
-            GameState,
             ReconnectGrace,
             HubContext.Object,
             MatchTankState)
@@ -112,7 +110,6 @@ internal sealed class HubFixture
             Championships,
             SeatTransfers,
             Settlement,
-            GameState,
             ReconnectGrace,
             HubContext.Object,
             MatchTankState)

@@ -15,7 +15,6 @@ public class GameHub : Hub<IGameClient>
     private readonly ChampionshipService _championships;
     private readonly SeatTransferService _seatTransfers;
     private readonly MatchSettlementService _settlement;
-    private readonly RoomGameStateService _gameState;
     private readonly ReconnectGraceService _reconnectGrace;
     private readonly IHubContext<GameHub, IGameClient> _hubContext;
     private readonly MatchTankStateService _matchTankState;
@@ -27,12 +26,11 @@ public class GameHub : Hub<IGameClient>
         ChampionshipService championships,
         SeatTransferService seatTransfers,
         MatchSettlementService settlement,
-        RoomGameStateService gameState,
         ReconnectGraceService reconnectGrace,
         IHubContext<GameHub, IGameClient> hubContext,
         MatchTankStateService matchTankState)
-        => (_logger, _rooms, _deathWall, _championships, _seatTransfers, _settlement, _gameState, _reconnectGrace, _hubContext, _matchTankState) =
-            (logger, rooms, deathWall, championships, seatTransfers, settlement, gameState, reconnectGrace, hubContext, matchTankState);
+        => (_logger, _rooms, _deathWall, _championships, _seatTransfers, _settlement, _reconnectGrace, _hubContext, _matchTankState) =
+            (logger, rooms, deathWall, championships, seatTransfers, settlement, reconnectGrace, hubContext, matchTankState);
 
     public override async Task OnConnectedAsync()
     {
@@ -295,39 +293,12 @@ public class GameHub : Hub<IGameClient>
             Players = players,
             DeathWallStep = _deathWall.GetStep(roomId),
             Lobby = _rooms.GetLobby(roomId),
-            GameSnapshot = BuildGameSnapshot(roomId, championship),
             MatchState = matchState,
             MatchEnded = matchEnded,
             DestroyedBlockTiles = _rooms.GetDestroyedBlockTiles(roomId),
             DestroyedBarrelIndices = _rooms.GetDestroyedBarrelIndices(roomId),
             TankScore = BuildTankScore(championship)
         };
-    }
-
-    private RoomGameSnapshot BuildGameSnapshot(string roomId, Championship championship)
-    {
-        var snapshot = _gameState.GetSnapshot(roomId);
-        if (snapshot.MatchId is null || championship.Mode != GameMode.Championship)
-            return snapshot;
-
-        lock (championship)
-            return new RoomGameSnapshot
-            {
-                MatchId = snapshot.MatchId,
-                TankPositions = snapshot.TankPositions,
-                DestroyedBlocks = snapshot.DestroyedBlocks,
-                DestroyedBarrels = snapshot.DestroyedBarrels,
-                DestroyedTanks = snapshot.DestroyedTanks,
-                ActiveColors = snapshot.ActiveColors,
-                TankScore = [.. championship.Participants.Select(p => new TankScoreInfo
-                {
-                    Label = p.TankColor,
-                    User = p.IsAi ? "AI" : p.Username ?? "player",
-                    UserId = p.UserId,
-                    Color = p.TankColor,
-                    Score = p.Points ?? 0,
-                })]
-            };
     }
 
     private async Task ExpireDisconnectedPlayerAsync(string roomId, PlayerInfo player)
@@ -364,12 +335,6 @@ public class GameHub : Hub<IGameClient>
                     if (schedule)
                         await _settlement.ScheduleAsync(championship.Id, match.Id, immediate: false);
                     await _hubContext.Clients.Group(roomId).TankDestroyed(new TankDestroyRequest
-                    {
-                        RoomId = roomId,
-                        ChampionshipId = championship.Id.ToString(),
-                        Color = player.Color
-                    });
-                    _gameState.TankDestroyed(new TankDestroyRequest
                     {
                         RoomId = roomId,
                         ChampionshipId = championship.Id.ToString(),
@@ -518,7 +483,6 @@ public class GameHub : Hub<IGameClient>
             }
         }
 
-        _gameState.TankMoved(request);
         await Clients.OthersInGroup(request.RoomId).TankMoved(request);
     }
 
@@ -599,8 +563,6 @@ public class GameHub : Hub<IGameClient>
         _rooms.ResetMatchWorldState(roomId);
 
         _deathWall.Restart(roomId);
-        _gameState.StartMatch(roomId, match.Id, tankScore,
-            [.. match.Participants.Select(p => p.TankColor)]);
 
         await Clients.Group(roomId).MatchStarted(new MatchStartedDto
         {
@@ -678,7 +640,6 @@ public class GameHub : Hub<IGameClient>
             request.TileX,
             request.TileY);
 
-        _gameState.BlockDestroyed(request);
         await Clients.OthersInGroup(request.RoomId).BlockDestroyed(request);
     }
 
@@ -693,7 +654,6 @@ public class GameHub : Hub<IGameClient>
 
         _rooms.RecordBarrelDestroyed(request.RoomId, request.Index);
 
-        _gameState.BarrelDestroyed(request);
         await Clients.OthersInGroup(request.RoomId).BarrelDestroyed(request);
     }
 
@@ -753,7 +713,6 @@ public class GameHub : Hub<IGameClient>
             }
 
             participant.IsDone = true;
-            _gameState.TankDestroyed(request);
             participant.IsMatchWinner = false;
             participant.IsChampionshipWinner = false;
             match.Deaths = (short)((match.Deaths ?? 0) + 1);

@@ -19,16 +19,6 @@ export interface PlayerInfo {
     isConnected?: boolean;
 }
 
-export interface RoomGameSnapshot {
-    matchId?: string | null;
-    tankPositions: TankMovePayload[];
-    destroyedBlocks: BlockDestroyPayload[];
-    destroyedBarrels: number[];
-    destroyedTanks: TankDestroyPayload[];
-    tankScore: TankScoreInfo[];
-    activeColors: Color[];
-}
-
 export interface TankInfoPayload {
     roomId: string;
     color: string;
@@ -43,7 +33,6 @@ export interface RoomJoinedPayload {
     randomBarrelPositions: Position[];
     championshipId: string;
     mode: GameMode;
-    gameSnapshot?: RoomGameSnapshot;
     matchState?: MatchStatePayload | null;
     matchEnded?: MatchEndedPayload | null;
     destroyedBlockTiles?: { tileX: number; tileY: number }[];

@@ -291,17 +291,6 @@ export class Tank extends Physics.Arcade.Sprite {
         };
     }
 
-    restorePosition(payload: TankMovedPayload) {
-        this.pendingRemote = {
-            x: payload.position.x,
-            y: payload.position.y,
-            angle: payload.rotation,
-        };
-        this.x = payload.position.x;
-        this.y = payload.position.y;
-        this.angle = payload.rotation;
-    }
-
     restoreState(
         x: number,
         y: number,
