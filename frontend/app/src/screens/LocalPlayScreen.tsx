@@ -6,6 +6,7 @@ import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
+import { GameControls } from '../components/GameControls';
 import { useState } from 'react';
 import type { GameMode } from '../net/contracts';
 import { ColorSwatch, GAME_MODES, TANK_COLORS } from './lobby/tanks';
@@ -82,6 +83,8 @@ export function LocalPlayScreen() {
                     </Stack>
                 </CardContent>
             </Card>
+
+            <GameControls />
         </Stack>
     );
 }
