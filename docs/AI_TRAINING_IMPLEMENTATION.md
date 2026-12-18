@@ -14,6 +14,19 @@ Este arquivo registra o que mudou, onde e por quê, no estilo do roteiro do radi
 Cada entrega relevante inclui código, testes, atualização deste registro e commit.
 Mensagens de erro e logs de execução são em inglês; explicações são em português.
 
+## Panorama final do treinamento — leia primeiro
+
+- **Entregue:** treino e avaliação do duelo azul/vermelho, alvo parado e posições
+  fixas, com variação da orientação inicial. Não é ainda a IA do jogo completo.
+- Foram concluídas duas corridas principais, de 500 e 1.500 episódios. O checkpoint
+  recomendado é o da segunda: `ai/runs/overnight-train-angles90-20261218/checkpoint.pt`.
+- Em 30 orientações de teste até ±90°, a rede inicial venceu 0, a política
+  aleatória venceu 2 e a rede treinada venceu 30. Avaliações não alteraram os pesos.
+- Em ±180°, a rede treinada venceu 29/30; em tempo real até ±90°, venceu 9/10.
+  Esses resultados são amostras, não promessa de perfeição ou de generalização para mapas.
+- Para aprender o fluxo, comece pela **seção 4.7**. Para executar o modelo e revisar
+  os artefatos, use a **seção 4.8**. Métricas e falhas estão na **seção 4.3**.
+
 ## Como ler o detalhamento
 
 Cada etapa abaixo identifica seus arquivos e os símbolos que implementam a entrega.
@@ -29,16 +42,16 @@ Os caminhos dos títulos são links relativos a este documento.
 
 ## Situação das etapas
 
-| Etapa | Conteúdo                                              | Situação    |
-| ----- | ----------------------------------------------------- | ----------- |
-| 1.1   | Inventário, decisões e roteiro                        | Concluída   |
-| 1.2   | Episódios, recompensa, estado final e reset no Phaser | Concluída   |
-| 1.3   | Protocolo validado entre jogo e Python                | Concluída   |
-| 2.1   | Replay buffer e atualização DQN                       | Concluída   |
-| 2.2   | Treino, checkpoint e retomada dos pesos               | Concluída   |
-| 3.1   | Avaliação sem aprendizado e comparação aleatória      | Concluída   |
-| 3.2   | Testes integrados, comandos e evidências              | Concluída   |
-| 4     | Treino acompanhado, comparação e roteiro de estudo    | Em execução |
+| Etapa | Conteúdo                                              | Situação  |
+| ----- | ----------------------------------------------------- | --------- |
+| 1.1   | Inventário, decisões e roteiro                        | Concluída |
+| 1.2   | Episódios, recompensa, estado final e reset no Phaser | Concluída |
+| 1.3   | Protocolo validado entre jogo e Python                | Concluída |
+| 2.1   | Replay buffer e atualização DQN                       | Concluída |
+| 2.2   | Treino, checkpoint e retomada dos pesos               | Concluída |
+| 3.1   | Avaliação sem aprendizado e comparação aleatória      | Concluída |
+| 3.2   | Testes integrados, comandos e evidências              | Concluída |
+| 4     | Treino acompanhado, comparação e roteiro de estudo    | Concluída |
 
 ## 1.1 Inventário e decisões
 
@@ -814,6 +827,109 @@ mas o número de decisões até completar 5 s pode mudar. Isso é uma limitaçã
 transferência entre modos, não uma promessa de equivalência determinística.
 É por isso que o modelo final também precisa ser avaliado em tempo real.
 
+#### 4.3.5 Treino com orientação variada: corrida principal concluída
+
+Diretório: `ai/runs/overnight-train-angles90-20261218/`. Comando efetivamente usado:
+
+```bash
+.venv/bin/python ai/run_experiment.py train --episodes 1500 --angle-range 90 --scenario-seed 42 --learning-rate 0.0003 --epsilon-decay-steps 50000 --run-dir ai/runs/overnight-train-angles90-20261218
+```
+
+Concluiu os 1.500 episódios dentro do prazo padrão de 900 s: 678,45 s reais,
+incluindo inicialização. Foram 150.626 transições, 150.371 updates, 1.369 vitórias
+e 131 cortes. Retorno médio 45,6333 e 100,4173 passos médios. Replay final limitado
+a 20.000 experiências. Nenhuma exceção de navegador/protocolo e `complete: true`.
+
+Curva extraída do JSONL, sem selecionar somente os melhores episódios:
+
+| Bloco de episódios | Vitórias | Retorno médio | Passos médios |
+| ------------------ | -------- | ------------- | ------------- |
+| 1–100              | 13/100   | 6,5           | 283,88        |
+| 101–200            | 59/100   | 29,5          | 207,17        |
+| 201–300            | 99/100   | 49,5          | 103,55        |
+| 501–600            | 100/100  | 50            | 66,62         |
+| 1001–1100          | 100/100  | 50            | 76,87         |
+| 1401–1500          | 100/100  | 50            | 68,71         |
+
+Os blocos intermediários foram escolhidos como pontos de acompanhamento, não
+formam uma enumeração de todos os 1.500 episódios; a taxa global permanece 91,27%.
+A loss média do primeiro bloco foi 0,01918 e do último 0,19947: **loss maior não
+significa automaticamente política pior**. O DQN muda os alvos e a distribuição
+de experiências durante o treino; retorno, vitória e avaliação congelada são os
+indicadores usados aqui para desempenho, não uma exigência de loss sempre cair.
+
+Checkpoint principal: `ai/runs/overnight-train-angles90-20261218/checkpoint.pt`.
+Uma cópia intermediária do episódio 1110 está em
+`ai/runs/overnight-midpoint-angles90-20261218/checkpoint.pt`, com 120.530 updates;
+foi backup de segurança, não modelo selecionado por vencer a avaliação.
+O modelo entregue é o checkpoint **final** da corrida de 1.500 episódios.
+
+#### 4.3.6 Avaliação congelada e referência aleatória pareada
+
+Todos usam limite de 300 passos, spawn azul/vermelho fixo e alvo parado.
+As três primeiras linhas usam a mesma amplitude ±90° e seed de cenário 2026:
+portanto percorrem as mesmas 30 orientações iniciais, diferentes das usadas no
+treino (seed 42). Nenhuma execução de avaliação chamou `learn`.
+
+| Execução                            | Vitórias       | Retorno médio | Passos médios | Updates na avaliação |
+| ----------------------------------- | -------------- | ------------- | ------------- | -------------------- |
+| Rede inicial, ±90°                  | 0/30 (0%)      | 0             | 300           | 0                    |
+| Aleatória, ±90°                     | 2/30 (6,67%)   | 3,3333        | 282,6667      | 0                    |
+| Rede treinada, ±90°                 | 30/30 (100%)   | 50            | 61,4333       | 0                    |
+| Rede treinada, teste ampliado ±180° | 29/30 (96,67%) | 48,3333       | 73,3333       | 0                    |
+
+Diretórios adicionais: `overnight-eval-random90-20261218`,
+`overnight-eval-final90-20261218` e `overnight-eval-final180-20261218`, sob `ai/runs/`.
+No teste ±180° houve um corte por limite, não erro de transporte. Ele amplia a
+distribuição de ângulos além da usada no treino; não muda posição/mapa/alvo.
+Não se afirma que 30 tentativas provam sucesso em toda orientação possível.
+
+**Conclusão desta comparação:** há melhoria mensurável no cenário de corrigir
+a mira, diferentemente do caso alinhado em que a rede inicial já ganhava.
+Não foram escolhidos novos hiperparâmetros nem treinado de novo sobre os
+resultados dessas avaliações finais para fazer a tabela parecer melhor.
+
+#### 4.3.7 Execução em tempo real e exemplo concreto de decisão
+
+Diretório: `ai/runs/overnight-eval-realtime90-20261218/`. Dez episódios sem
+`trainingFast`, amplitude ±90°, seed de cenário 2026 e checkpoint final.
+Resultado: **9/10 vitórias**, um corte, retorno médio 45, 81,1 passos médios,
+91,81 s reais, zero updates e nenhum erro de protocolo/navegador.
+O episódio 5 não venceu dentro de 300 passos. Essa falha permanece na amostra.
+
+Trace completo: `ai/runs/overnight-realtime-trace-20261218.json`, com arrays
+`sent` e `received`. O `requestId` liga cada observação ao comando que Python
+escolheu a partir dela. Um comando de ação produz o resultado do **passo seguinte**.
+
+Exemplo **real**, episódio 1 desse trace, com ângulos arredondados:
+
+| Observação no passo | Ângulo do corpo | Delta para mirar | Próxima ação escolhida          |
+| ------------------- | --------------- | ---------------- | ------------------------------- |
+| 0                   | -86,2°          | +86,2°           | 4: girar à direita              |
+| 1                   | -72,2°          | +72,2°           | 4: continuar corrigindo         |
+| 4                   | -30,2°          | +30,2°           | 1: avançar                      |
+| 9                   | -30,2°          | +33,2°           | 4: corrigir novamente           |
+| 57                  | +25,8°          | +3,9°            | 5: atirar                       |
+| 58                  | +25,8°          | +3,9°            | 5: atirar novamente             |
+| 59                  | +25,8°          | +3,9°            | Resultado terminal: vitória +50 |
+
+Nesse episódio foram 48 ações de avanço, 9 de giro à direita e 2 tiros. A rede
+aprendeu uma estratégia de aproximar e corrigir antes de atirar, não necessariamente
+ficar parada e acertar de longe. Essa descrição vem desse episódio observado;
+não é uma regra de combate adicionada ao código nem uma explicação de cada neurônio.
+
+No episódio 5, o trace mostra 157 avanços, 114 rés, 4 giros e 25 comandos de tiro.
+Ao final alternava frente/ré, com canhão próximo de 0°, pequeno deslocamento lateral
+e recarga ativa, até o limite. Isso evidencia uma limitação da política, não uma
+exceção de transporte. A granularidade do giro e as diferenças de frames são
+hipóteses relevantes para investigar; não foi demonstrada uma causa única.
+Não foi inserido um bot de regras para disfarçar o episódio que não venceu.
+
+SHA-256 do checkpoint antes e depois de todas as avaliações finais:
+`26186426d10b7fc08ef53e1764aaa2142c11dcc87cf41aecec7c15fd82b5da5d`.
+Permaneceu igual. As métricas mantêm 150.371 updates históricos e
+`updates_during_run: 0`; o total histórico não significa que a avaliação treinou.
+
 ### 4.4 Adaptação do cenário: aprender a corrigir a mira
 
 **Alterado:** [`frontend/game/src/game/scenes/TrainingScene.ts`](../frontend/game/src/game/scenes/TrainingScene.ts).
@@ -985,6 +1101,89 @@ uma atualização de pesos usa um lote e pode acontecer a cada passo; um checkpo
 Um treino que concluiu sem exceção pode produzir uma política ruim. Por isso as
 medições de antes/depois fazem parte da entrega, não são um detalhe opcional.
 
+### 4.8 Como observar o modelo entregue e conferir os resultados
+
+Todos os caminhos abaixo partem da raiz. Primeiro iniciar Vite:
+
+```bash
+./node_modules/.bin/yarn --cwd frontend/game dev-nolog --host 127.0.0.1 --port 5178 --strictPort
+```
+
+Em outro terminal, carregar o checkpoint sem aprender:
+
+```bash
+.venv/bin/python ai/server.py --checkpoint ai/runs/overnight-train-angles90-20261218/checkpoint.pt --episodes 10
+```
+
+Esperar a mensagem `Waiting for the game` e abrir no navegador:
+`http://127.0.0.1:5178/?training=1&trainingAngleRange=90&trainingSeed=2026`.
+Não adicionar `trainingFast=1` para assistir: o modo acelerado foi usado em
+automação, sem renderizar os frames intermediários. Manter a aba visível.
+Para repetir, reiniciar Python e recarregar a página. Não abrir outro cliente
+na mesma sessão. Esse comando **não** coloca o modelo no multiplayer.
+
+Para reproduzir a avaliação pareada com preview na 5179 (seção 4.6):
+
+```bash
+.venv/bin/python ai/run_experiment.py evaluate --checkpoint ai/runs/overnight-train-angles90-20261218/checkpoint.pt --episodes 30 --angle-range 90 --scenario-seed 2026 --run-dir ai/runs/my-greedy-evaluation
+.venv/bin/python ai/run_experiment.py evaluate --policy random --episodes 30 --angle-range 90 --scenario-seed 2026 --run-dir ai/runs/my-random-evaluation
+```
+
+Para repetir o teste em tempo real, acrescentar `--realtime`, reduzir para
+`--episodes 10` e usar novo diretório; prazo de 600 s cobre episódios mais longos.
+Não iniciar essas avaliações junto do servidor de observação: ambos usam a porta 8765.
+
+| Artefato local                                     | Como usar na revisão                                                                                                                            |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `overnight-train-angles90-20261218/episodes.jsonl` | Ler um episódio por linha: recompensa acumulada, duração, política, epsilon e loss. Comparar blocos, não apenas a primeira ou última tentativa. |
+| `overnight-train-angles90-20261218/summary.json`   | Conferir configuração, tempo, 1.500 episódios, 150.626 decisões e 150.371 updates.                                                              |
+| `overnight-train-angles90-20261218/checkpoint.pt`  | Pesos, rede-alvo, Adam e contadores. Usar `DQNAgent.load`/CLI, não tentar ler como texto.                                                       |
+| `overnight-eval-*/summary.json`                    | Conferir vitórias, cortes e `updates_during_run: 0`. A configuração de rede não substitui os metadados do cenário em cada episódio.             |
+| `overnight-realtime-trace-20261218.json`           | Relacionar sensores, ação e resultado por `requestId`; revisar especialmente episódios 1 e 5 descritos acima.                                   |
+| `overnight-environment-check-20261218.json`        | Comparar movimento, recarga e reset dos dois modos, independentemente da rede.                                                                  |
+
+Os nomes da tabela estão sob `ai/runs/`. Esses artefatos estão no workspace,
+**ignorados pelo Git**: clonar a branch não baixa os pesos nem os logs. Copiar o
+checkpoint e seu resumo para armazenamento próprio se precisar levá-los para
+outra máquina; manter juntos configuração, cenário, métricas e pesos. Não carregar
+checkpoints de terceiros sem confiança.
+
+**Critério de fechamento:** treino finito concluído; avaliação em orientações
+diferentes das usadas no treino acima de 90%; comparação inicial/aleatória;
+execução real com falha explicitada; checkpoint preservado e material de revisão.
+O próximo ciclo é outro experimento: outras posições, adversário móvel e depois
+obstáculos/sensores/recompensas adicionais. Esses comportamentos não foram treinados
+nem são garantidos pelo checkpoint entregue.
+
+### 4.9 Validação final, limites e encerramento
+
+- **25 testes Python** passaram: modelo, protocolo, replay/agente, sessão, CLI
+  do runner e coordenação de experimentos.
+- **111 testes do jogo**, TypeScript e ESLint dos arquivos TS alterados passaram.
+  O build de produção foi executado e usado nas avaliações; não foi reconstruído
+  durante as corridas. Prettier e verificação de whitespace passaram.
+- A fixture real de movimento/recarga/reset passou nos dois modos. Os quatro
+  resumos finais foram conferidos contra as contagens publicadas acima.
+- A soma dos passos dos 1.500 episódios é 150.626, consistente com o contador
+  de decisões. Checkpoint final tem 150.371 updates, descontado o warmup inicial.
+- Foi verificado que os 30 estados do gerador de orientação com seed 2026 não
+  aparecem nos 1.500 usados com seed 42. Isso sustenta a separação das orientações
+  nessa avaliação; não equivale a testar mapas ou adversários diferentes.
+- Foram usados **uma seed de rede** e poucos episódios de avaliação. Não foi
+  feito estudo estatístico de variância entre múltiplos treinos independentes,
+  nem calculada garantia de sucesso para toda situação futura.
+- O caso real de corte e a diferença de recarga entre modos estão preservados.
+  O próximo experimento de robustez deve estudar duração/frames das ações,
+  repetição em outras seeds e observação parcial, sem substituir a rede por regras.
+- As portas temporárias 5178/5179/8765 ficaram sem servidores após a entrega.
+  Treinadores e navegadores de teste terminaram; nenhum processo foi deixado
+  treinando silenciosamente. Backend/banco não foram alterados e nenhum push foi feito.
+
+As skills de ambiente e `codebase-memory` orientaram a verificação local: o grafo
+continuava sem cobertura atual desses módulos, portanto os nomes/responsabilidades
+foram conferidos no código-fonte. O ambiente foi usado com corridas finitas,
+processos identificados e artefatos separados de código versionado.
+
 ## Inventário consolidado desta task
 
 **Criados:** `docs/AI_TRAINING_IMPLEMENTATION.md`, `ai/protocol.py`, `ai/test_protocol.py`,
@@ -1017,3 +1216,6 @@ sem alteração nesta task. O detalhamento por etapa acima explica cada arquivo 
 - `ba0301e`: aceleração opcional com orçamento de frames e testes, início da etapa 4.
 - `b424982`: orientações iniciais por seed, diagnóstico físico e metadados de execução.
 - `43829da`: espera de readiness, comando de experimento limitado e testes da coordenação.
+- `b79105b`: trace opcional de avaliação, referências iniciais e roteiro de estudo.
+- Fechamento da etapa 4: resultados das corridas completas, comparação pareada,
+  evidência em tempo real, instruções de uso e validação final neste documento.
