@@ -8,6 +8,11 @@ import { join } from 'node:path';
 
 const url =
     process.argv[2] ?? 'http://127.0.0.1:5178/?training=1&episodeSteps=4';
+const maxSeconds = Number(process.env.AI_MAX_SECONDS ?? 60);
+assert(
+    Number.isInteger(maxSeconds) && maxSeconds > 0,
+    'Invalid AI_MAX_SECONDS',
+);
 const profile = await mkdtemp(join(tmpdir(), 'tankit-ai-smoke-'));
 const browser = spawn(
     process.env.BROWSER_BIN ?? 'google-chrome',
@@ -116,24 +121,28 @@ try {
     });
     await command('Page.navigate', { url });
     let result;
-    for (let attempt = 0; attempt < 600; attempt++) {
-        await delay(100);
+    const deadline = Date.now() + maxSeconds * 1000;
+    while (Date.now() < deadline) {
+        await delay(250);
         const evaluated = await command('Runtime.evaluate', {
-            expression: 'JSON.stringify(window.__aiSmoke)',
+            // Não transferir o histórico completo a cada consulta em treinos longos.
+            expression:
+                'JSON.stringify({ stopped: window.__aiSmoke?.received.some(value => value.type === "stop") })',
             returnByValue: true,
         });
-        if (evaluated.result?.value)
-            result = JSON.parse(evaluated.result.value);
-        if (
-            errors.length ||
-            result?.received.some((value) => value.type === 'stop')
-        )
-            break;
+        const progress =
+            evaluated.result?.value && JSON.parse(evaluated.result.value);
+        if (errors.length || progress?.stopped) break;
     }
+    const captured = await command('Runtime.evaluate', {
+        expression: 'JSON.stringify(window.__aiSmoke)',
+        returnByValue: true,
+    });
+    if (captured.result?.value) result = JSON.parse(captured.result.value);
     assert.deepEqual(errors, [], 'Browser exceptions');
     assert(
         result?.received.some((value) => value.type === 'stop'),
-        'Run did not finish within 60 seconds',
+        `Run did not finish within ${maxSeconds} seconds`,
     );
     const results = result.sent.filter((value) => value.type === 'step_result');
     const resets = result.sent.filter((value) => value.type === 'reset');

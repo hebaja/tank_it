@@ -44,6 +44,8 @@ export class TrainingScene extends Scene {
     private terminalObservation?: Observation;
     private reward = 0;
     private awaitingReset = false;
+    private accelerated = false;
+    private simulationTime = 0;
     private static readonly ACTION_DURATION_MS = 100;
     private static readonly RESPONSE_TIMEOUT_MS = 5000;
 
@@ -62,9 +64,9 @@ export class TrainingScene extends Scene {
     }
 
     create() {
-        const configuredSteps = new URLSearchParams(window.location.search).get(
-            'episodeSteps',
-        );
+        const parameters = new URLSearchParams(window.location.search);
+        this.accelerated = parameters.get('trainingFast') === '1';
+        const configuredSteps = parameters.get('episodeSteps');
         if (configuredSteps !== null) {
             const steps = Number(configuredSteps);
             if (!Number.isInteger(steps) || steps < 1 || steps > 10000) {
@@ -92,6 +94,13 @@ export class TrainingScene extends Scene {
 
         this.controlState = 'connecting';
         this.pauseSimulation();
+        if (this.accelerated) {
+            // Apenas esta cena: física/relógio avançam em frames de 60 Hz por decisão.
+            // TweenManager usa Date.now por padrão; aqui a recarga usa o mesmo delta.
+            this.game.loop.stop();
+            this.simulationTime = performance.now();
+            this.tweens.getDelta = () => 1000 / 60;
+        }
         const connection = new WebSocket('ws://127.0.0.1:8765');
         this.connection = connection;
         this.startResponseTimeout();
@@ -161,9 +170,12 @@ export class TrainingScene extends Scene {
         this.controlState = 'acting';
         // TweenManager mede tempo real. Descontamos a espera para que a
         // recarga não avance de uma vez quando a cena for retomada.
-        const pausedFor = Date.now() - (this.simulationPausedAt ?? Date.now());
-        this.tweens.startTime += pausedFor;
-        this.tweens.prevTime += pausedFor;
+        if (!this.accelerated) {
+            const pausedFor =
+                Date.now() - (this.simulationPausedAt ?? Date.now());
+            this.tweens.startTime += pausedFor;
+            this.tweens.prevTime += pausedFor;
+        }
         this.simulationPausedAt = undefined;
         this.sys.resume();
         this.agentTank.applyAction(action);
@@ -172,6 +184,18 @@ export class TrainingScene extends Scene {
             TrainingScene.ACTION_DURATION_MS,
             () => this.finishAction(),
         );
+        if (this.accelerated) this.advanceSimulation();
+    }
+
+    private advanceSimulation() {
+        const delta = 1000 / 60;
+        // Um teto explícito detecta regressão no timer, sem travar o navegador.
+        for (let frame = 0; frame < 20; frame++) {
+            if (this.controlState !== 'acting') return;
+            this.simulationTime += delta;
+            this.game.headlessStep(this.simulationTime, delta);
+        }
+        this.stopControl('Accelerated action exceeded its frame budget.');
     }
 
     private makeResult(): StepResult {
@@ -196,6 +220,7 @@ export class TrainingScene extends Scene {
                       ? 'timeout'
                       : 'running',
                 actionDurationMs: TrainingScene.ACTION_DURATION_MS,
+                simulationMode: this.accelerated ? 'fixed-60hz' : 'realtime',
             },
         };
     }
@@ -242,7 +267,7 @@ export class TrainingScene extends Scene {
         }
 
         // Movimento e rotação continuam durante a janela. Atirar é um evento:
-        // a ação 5 já foi aplicada uma vez em receiveAction().
+        // a ação 5 já foi aplicada uma vez em receiveCommand().
         if (this.currentAction !== 5)
             this.agentTank.applyAction(this.currentAction);
     }

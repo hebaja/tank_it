@@ -677,7 +677,7 @@ Os artefatos de verificação ficam em `ai/runs/verification-*-20261218`, ignora
 Eles não são entregues como um modelo treinado de produção. Loss menor não basta:
 acompanhar principalmente retorno/vitórias contra a referência aleatória em corridas maiores.
 
-### 3.2.8 Limitações e próximos experimentos (não pendências de infraestrutura)
+### 3.2.8 Limitações no fechamento inicial (antes dos experimentos da etapa 4)
 
 - Não foi feito treino longo nem demonstrada superioridade sobre política aleatória.
 - Alvo parado e spawn azul/vermelho fixo: memorizar esse duelo não é generalizar para
@@ -694,6 +694,66 @@ acompanhar principalmente retorno/vitórias contra a referência aleatória em c
 - Checkpoint não inclui replay/estado aleatório, portanto não é uma retomada exata.
 - WebSocket é ferramenta **local** sem autenticação para desenvolvimento. Não expor a porta
   publicamente. Implantação online/ONNX/multiplayer não faz parte deste ciclo de treino.
+
+## 4. Treinamento acompanhado e diário de experimentos
+
+Esta etapa foi solicitada depois da implementação: executar o treino, adaptar
+problemas encontrados e deixar material para revisão posterior. Os resultados
+da etapa 3.2 são históricos; não devem ser confundidos com as novas medições abaixo.
+
+### 4.1 Escopo e critério de conclusão
+
+- Treinar o duelo atual: azul contra vermelho parado, mesmos sensores e recompensa
+  esparsa de vitória +50. Não alterar a recompensa para maquiar uma taxa de vitória baixa.
+- Medir antes/depois com política aleatória e rede gulosa. Almejar pelo menos 90%
+  de vitórias em 30 episódios de avaliação neste cenário; isso não prova generalização.
+- Fazer experimentos limitados, salvar pesos/métricas e verificar a rede também
+  no modo normal. Se o critério não for alcançado, registrar como inconclusivo,
+  preservando um resultado reproduzível em vez de prometer treinamento garantido.
+- Não publicar, subir banco/API ou alterar o multiplayer.
+
+### 4.2 Aceleração opcional e ferramentas de acompanhamento
+
+**Problema observado:** 100 episódios de 300 decisões com janelas de 100 ms
+podem consumir cerca de 50 minutos de simulação, sem contar transporte. A rede
+é pequena; esperar renderização seria o principal custo evitável.
+
+**Alterado:** [`frontend/game/src/game/scenes/TrainingScene.ts`](../frontend/game/src/game/scenes/TrainingScene.ts).
+O parâmetro explícito `trainingFast=1`, usado junto de `training=1`, liga uma
+execução por frames simulados. Não muda o comportamento do jogo normal.
+
+| Função                       | Alteração e por que existe                                                                                                                                                                                                                                      |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `create()`                   | Lê a opção de aceleração separadamente do limite do episódio. Permite comparar modos sem mudar o código ou o checkpoint.                                                                                                                                        |
+| `connectToPython()`          | Somente no modo acelerado, para o loop automático e configura `tweens.getDelta` para 1000/60 ms. Recarga/tweens precisam acompanhar o tempo simulado, não o relógio da parede.                                                                                  |
+| `receiveCommand()`           | No modo normal mantém o desconto da espera nos tweens; no acelerado chama `advanceSimulation` depois de agendar o timer. A ação ainda é escolhida por Python antes de simular.                                                                                  |
+| `advanceSimulation()` — nova | Executa `game.headlessStep` com delta de 1000/60 ms até publicar o resultado. Mantém física, timers e `POST_UPDATE` do Phaser; não teletransporta o tanque nem calcula uma física alternativa. Aborta após 20 frames se o timer falhar, evitando loop infinito. |
+| `makeResult()`               | Acrescenta `info.simulationMode`: `fixed-60hz` ou `realtime`. Os dois modos têm arredondamento de janela a frames e não são alegados como equivalentes bit a bit.                                                                                               |
+| `update()`                   | Apenas corrigido comentário antigo que citava `receiveAction`; o nome vigente é `receiveCommand`.                                                                                                                                                               |
+
+**Alterado:** [`frontend/game/src/game/scenes/TrainingScene.test.ts`](../frontend/game/src/game/scenes/TrainingScene.test.ts).
+`setup` agora fornece mock do loop do jogo. Três callbacks de teste novos verificam
+avanço por frames/relógio de tween, aborto por orçamento de frames e preservação
+do modo normal. A primeira tentativa de mock do teste falhou porque bloqueava
+`CREATE` antes de existir socket; foi corrigida montando o mock em `setup`.
+Isso foi um erro do teste novo, não evidência de uma falha no treino do jogo.
+
+**Alterado:** [`ai/browser_smoke.mjs`](../ai/browser_smoke.mjs).
+O script aceita `AI_MAX_SECONDS` positivo (padrão 60) para acompanhar execuções
+maiores, continua com prazo finito e só consulta um indicador de conclusão durante
+a execução. O histórico completo é transferido uma vez ao final, evitando custo
+crescente a cada consulta. `command`/`delay` e a instrumentação continuam os mesmos;
+não foram criadas novas funções públicas.
+
+Primeiro teste integrado acelerado: 3 episódios de 4 passos, 12 transições,
+9 atualizações, nenhum erro no navegador e reset limpo. Serve apenas para validar
+integração, não desempenho aprendido. Artefatos em
+`ai/runs/overnight-fast-check-20261218/` (ignorados pelo Git).
+
+### 4.3 Experimentos e resultados
+
+Registro em andamento. Cada linha finalizada informará diretório, configuração,
+taxa de vitória, retorno, passos, updates, limitações e decisão seguinte.
 
 ## Inventário consolidado desta task
 

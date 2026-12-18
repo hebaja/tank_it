@@ -131,6 +131,7 @@ function setup() {
         events,
         sys: { pause: vi.fn(), resume: vi.fn() },
         tweens: { startTime: 100, prevTime: 200 },
+        game: { loop: { stop: vi.fn() }, headlessStep: vi.fn() },
         time: {
             delayedCall: vi.fn((_delay: number, callback: () => void) => {
                 callbacks.push(callback);
@@ -318,5 +319,36 @@ describe('TrainingScene episodes', () => {
         command({ type: 'action', action: 0 });
         expect(scene.tweens.startTime).toBe(1600);
         expect(scene.tweens.prevTime).toBe(1700);
+    });
+
+    it('advances accelerated actions through bounded physical frames and a simulation tween clock', () => {
+        vi.stubGlobal('window', { location: { search: '?trainingFast=1' } });
+        const { scene, command, advance, last } = setup();
+        const step = vi.mocked(scene.game.headlessStep);
+        step.mockImplementation(() => advance());
+        command({ type: 'action', action: 1 });
+        expect(scene.game.loop.stop).toHaveBeenCalledOnce();
+        expect(step).toHaveBeenCalledOnce();
+        expect(step.mock.calls[0][1]).toBeCloseTo(1000 / 60);
+        expect(scene.tweens.getDelta(false)).toBeCloseTo(1000 / 60);
+        expect(last().result.info.simulationMode).toBe('fixed-60hz');
+    });
+
+    it('aborts an accelerated action if the timer never finishes', () => {
+        vi.stubGlobal('window', { location: { search: '?trainingFast=1' } });
+        const { scene, command, socket } = setup();
+        command({ type: 'action', action: 1 });
+        expect(scene.game.headlessStep).toHaveBeenCalledTimes(20);
+        expect(socket.close).toHaveBeenCalledOnce();
+        expect(socket.send).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the browser loop and tween clock unchanged in realtime mode', () => {
+        const { scene, command, last } = setup();
+        command({ type: 'action', action: 1 });
+        expect(scene.game.loop.stop).not.toHaveBeenCalled();
+        expect(scene.game.headlessStep).not.toHaveBeenCalled();
+        expect(scene.tweens.getDelta).toBeUndefined();
+        expect(last().result.info.simulationMode).toBe('realtime');
     });
 });
