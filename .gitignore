@@ -49,3 +49,5 @@ skills-lock.json
 .venv/
 __pycache__/
 *.py[cod]
+ai/runs/
+ai/checkpoints/

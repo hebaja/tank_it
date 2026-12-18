@@ -21,7 +21,7 @@ Mensagens de erro e logs de execução são em inglês; explicações são em po
 | 1.1   | Inventário, decisões e roteiro                        | Concluída |
 | 1.2   | Episódios, recompensa, estado final e reset no Phaser | Concluída |
 | 1.3   | Protocolo validado entre jogo e Python                | Concluída |
-| 2.1   | Replay buffer e atualização DQN                       | Pendente  |
+| 2.1   | Replay buffer e atualização DQN                       | Concluída |
 | 2.2   | Treino, checkpoint e retomada dos pesos               | Pendente  |
 | 3.1   | Avaliação sem aprendizado e comparação aleatória      | Pendente  |
 | 3.2   | Testes integrados, comandos e evidências              | Pendente  |
@@ -92,9 +92,26 @@ mudou por substituição dos testes do protocolo antigo. TypeScript/lint fazem p
 
 ## 2.1 Aprendizado DQN
 
-Planejado: transição `(estado, ação, recompensa, próximo estado, terminal, corte)`.
+**Criados:** `ai/replay_buffer.py`, `ai/agent.py`, `ai/test_agent.py`, `ai/requirements.txt`.
+**Alterados:** `.gitignore` (artefatos locais) e este roteiro.
+
+Transição `(estado, ação, recompensa, próximo estado, terminal, corte)`.
 Alvo: `recompensa + gamma × max(Q_alvo(próximo_estado))` apenas quando não terminal.
 Não remover bootstrap só porque houve corte externo de tempo.
+
+**Funções centrais:** `ReplayBuffer.push/sample`, `DQNAgent.select_action/targets/learn`.
+Seleção usa `no_grad`; aprendizado usa `backward` e `optimizer.step`. Rede-alvo sem
+gradientes sincroniza a cada 200 atualizações. Warmup 256, lote 64, capacidade 20000,
+gamma 0.99, Adam 0.001, epsilon 1.0 → 0.05 em 10000 decisões. São valores iniciais,
+não hiperparâmetros já calibrados para o jogo. Sensores são copiados ao entrar no replay.
+
+**Checkpoint:** `save` troca arquivo temporário atomicamente; `load` usa `weights_only=True`,
+valida versão/arquitetura e restaura redes, Adam, configuração e contadores. Replay e estados
+dos geradores aleatórios não são persistidos: retomada não reproduz trajetória bit a bit.
+
+**Validação:** 13 testes Python passaram (8 de agente/replay e 5 de protocolo), incluindo
+mudança real de pesos, sincronização da rede-alvo, warmup, preservação da avaliação,
+round-trip de checkpoint e alvo numérico distinto para terminação versus corte.
 
 Referências técnicas:
 
