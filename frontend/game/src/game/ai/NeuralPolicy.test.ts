@@ -5,7 +5,7 @@ import {
     type PolicyArtifact,
 } from './NeuralPolicy';
 import { COMBAT_FEATURES, COMBAT_SCHEMA } from './combat';
-import { readFileSync } from 'node:fs';
+import artifactText from '../../../public/models/combat-v2.json?raw';
 
 function artifact(): PolicyArtifact {
     return {
@@ -30,15 +30,7 @@ function artifact(): PolicyArtifact {
 
 describe('released neural policy', () => {
     it('reproduces all committed PyTorch golden cases, including the chosen action', () => {
-        const data = JSON.parse(
-            readFileSync(
-                new URL(
-                    '../../../public/models/combat-v2.json',
-                    import.meta.url,
-                ),
-                'utf8',
-            ),
-        ) as PolicyArtifact;
+        const data = JSON.parse(artifactText) as PolicyArtifact;
         const policy = new NeuralPolicy(data);
         expect(data.parityCases).toHaveLength(32);
         for (const sample of data.parityCases!) {

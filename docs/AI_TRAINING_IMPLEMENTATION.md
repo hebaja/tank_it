@@ -1595,3 +1595,8 @@ Limite importante: a política é híbrida (planejador de rota + MLP treinada co
 recompensas e exemplos), não um agente que descobriu toda a estratégia sozinho.
 Conclusão e métricas finais serão acrescentadas após a última avaliação, incluindo
 o que ainda falha. Os resultados anteriores permanecem como histórico de aprendizado.
+
+**Ajuste de verificação:** o teste dos casos públicos inicialmente importava
+`node:fs`, mas o tsconfig do jogo é de navegador e não inclui tipos Node. A leitura
+foi substituída por importação Vite `?raw`, sem adicionar dependências de servidor
+ao frontend. Typecheck e os 135 testes do jogo passaram com essa correção.
