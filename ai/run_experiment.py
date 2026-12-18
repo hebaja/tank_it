@@ -27,9 +27,12 @@ def parser():
     result.add_argument('--full', action='store_true')
     result.add_argument('--players', type=int, choices=[2,3,4], default=4)
     result.add_argument('--opponent', choices=['random','scripted','mixed'], default='scripted')
+    result.add_argument('--wall-start-ms', type=int, default=25000)
+    result.add_argument('--wall-interval-ms', type=int, default=10000)
     result.add_argument('--demonstration-steps', type=int, default=0)
     result.add_argument('--imitation-weight', type=float, default=0)
     result.add_argument('--timeout-seconds', type=int, default=900)
+    result.add_argument('--port', type=int, default=8765)
     return result
 
 
@@ -53,12 +56,14 @@ async def relay(process):
 async def run(args):
     if args.timeout_seconds < 1:
         raise ValueError('Experiment timeout must be positive')
+    if not 1 <= args.port <= 65535 or (not args.full and args.port != 8765):
+        raise ValueError('Invalid experiment port (custom ports require the full arena)')
     root = Path(__file__).resolve().parent.parent
     entry = {'train': 'train.py', 'evaluate': 'evaluate.py', 'infer': 'server.py'}[args.mode]
     arguments = [sys.executable, f'ai/{entry}', '--run-dir', args.run_dir,
                  '--episodes', str(args.episodes), '--policy', args.policy,
                  '--seed', str(args.seed), '--learning-rate', str(args.learning_rate),
-                 '--epsilon-decay-steps', str(args.epsilon_decay_steps)]
+                 '--epsilon-decay-steps', str(args.epsilon_decay_steps), '--port', str(args.port)]
     if args.checkpoint:
         arguments += ['--checkpoint', args.checkpoint]
     if args.full:
@@ -74,11 +79,13 @@ async def run(args):
         logging = asyncio.create_task(relay(server))
         query = urlencode({'training': 1, 'trainingFast': 0 if args.realtime else 1,
                            'fullTraining': 1 if args.full else 0, 'players': args.players, 'opponent':args.opponent,
+                           'wallStartMs':args.wall_start_ms, 'wallIntervalMs':args.wall_interval_ms,
+                           'aiPort':args.port,
                            'trainingAngleRange': args.angle_range, 'trainingSeed': args.scenario_seed,
                            'episodeSteps': args.episode_steps or (1800 if args.full else 300)})
         browser = await asyncio.create_subprocess_exec(
             'node', 'ai/browser_smoke.mjs', args.game_url + '?' + query, cwd=root,
-            env={**os.environ, 'AI_MAX_SECONDS': str(args.timeout_seconds), 'AI_OBSERVATION_SIZE':'36' if args.full else '6'})
+            env={**os.environ, 'AI_MAX_SECONDS': str(args.timeout_seconds), 'AI_SERVER_PORT':str(args.port), 'AI_OBSERVATION_SIZE':'36' if args.full else '6'})
         codes = await asyncio.wait_for(
             asyncio.gather(server.wait(), browser.wait()), timeout=args.timeout_seconds + 20)
         await logging

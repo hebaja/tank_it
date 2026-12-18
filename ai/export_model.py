@@ -4,6 +4,9 @@ import argparse
 import json
 import os
 import tempfile
+import hashlib
+import random
+from dataclasses import asdict
 from pathlib import Path
 
 import torch
@@ -22,10 +25,12 @@ FEATURES = [
 ]
 
 
-def export_policy(agent, destination):
+def export_policy(agent, destination, source_checkpoint=None):
     if agent.config.observation_size != len(FEATURES) or agent.config.hidden_size != 64:
         raise ValueError('Only the combat-v1 architecture can be released to the full game')
     samples = [[0.] * 36, [0.25] * 36, [i / 18 - 1 for i in range(36)]]
+    generator=random.Random(2026)
+    samples += [[generator.uniform(-1,1) for _ in range(36)] for _ in range(29)]
     with torch.no_grad():
         parity = [{'observation': sample, 'values': agent.policy(torch.tensor(sample)).tolist()}
                   for sample in samples]
@@ -40,6 +45,9 @@ def export_policy(agent, destination):
                    for layer in [agent.policy.hidden1, agent.policy.hidden2, agent.policy.output]],
         'parityCases': parity,
     }
+    payload['training']['config']=asdict(agent.config)
+    if source_checkpoint is not None:
+        payload['training']['sourceCheckpointSha256']=hashlib.sha256(Path(source_checkpoint).read_bytes()).hexdigest()
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(dir=destination.parent, prefix='.policy-', suffix='.json')
@@ -59,7 +67,7 @@ def main():
     parser.add_argument('--checkpoint', required=True)
     parser.add_argument('--output', default='frontend/game/public/models/combat-v1.json')
     args = parser.parse_args()
-    export_policy(DQNAgent.load(args.checkpoint), args.output)
+    export_policy(DQNAgent.load(args.checkpoint), args.output, args.checkpoint)
     print(f'Combat policy exported to {args.output}')
 
 

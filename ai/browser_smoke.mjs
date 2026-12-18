@@ -114,7 +114,7 @@ try {
         window.WebSocket = class extends OriginalSocket {
             constructor(...args) {
                 super(...args);
-                if (String(args[0]).includes(':8765')) {
+                if (String(args[0]).includes(':${Number(process.env.AI_SERVER_PORT ?? 8765)}')) {
                     window.__aiSocket = this;
                     this.addEventListener('message', (event) => window.__aiSmoke.received.push(JSON.parse(event.data)));
                 }

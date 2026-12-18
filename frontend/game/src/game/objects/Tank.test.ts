@@ -249,6 +249,40 @@ function createTank(isLocal: boolean) {
 }
 
 describe('Tank', () => {
+    it('preserves external velocity instead of resetting it every update', () => {
+        const { tank } = createTank(true);
+        tank.setControlMode('external');
+        const velocity = vi.spyOn(tank, 'setVelocity');
+        const human = vi.spyOn(tank, 'humanControl');
+        const ai = vi.spyOn(tank, 'aiControl');
+        tank.update();
+        expect(velocity).not.toHaveBeenCalled();
+        expect(human).not.toHaveBeenCalled();
+        expect(ai).not.toHaveBeenCalled();
+    });
+
+    it('estimates remote combat velocity without driving the remote physics body', () => {
+        const { tank, scene } = createTank(false);
+        const payload = {
+            roomId: 'room-1',
+            playerId: 'blue',
+            position: { x: 100, y: 200 },
+            rotation: 90,
+            timestamp: 0,
+            sequence: 1,
+        };
+        tank.receiveRemoteState(payload);
+        scene.time.now = 100;
+        tank.receiveRemoteState({
+            ...payload,
+            position: { x: 110, y: 200 },
+            sequence: 2,
+        });
+        expect(tank.getCombatVelocity()).toEqual({ x: 100, y: 0 });
+        scene.time.now = 300;
+        expect(tank.getCombatVelocity()).toEqual({ x: 0, y: 0 });
+        expect(tank.body?.velocity.x).toBe(0);
+    });
     beforeEach(() => {
         vi.clearAllMocks();
         ammoMock.instances.length = 0;
@@ -353,6 +387,25 @@ describe('Tank', () => {
         expect(remoteBody.pushable).toBe(false);
         expect(localBody.setImmovable).not.toHaveBeenCalled();
         expect(localBody.pushable).toBe(true);
+    });
+
+    it('does not drop an authoritative remote shot because of local reload drift', () => {
+        const { tank, ammo } = createTank(false);
+        ammo.canFire = false;
+        tank.fireRemoteProjectile(payload);
+        expect(projectileMock.instances).toHaveLength(1);
+        expect(ammo.consumeGauge).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not re-broadcast a delayed remote shot after a bot ownership transfer', () => {
+        const { tank, scene, ammo } = createTank(false);
+        const sent = vi.fn();
+        scene.events.on(GameEvent.ProjectileFire, sent);
+        tank.setLocallyControlled(true);
+        tank.setControlMode('external');
+        tank.fireRemoteProjectile(payload);
+        expect(sent).not.toHaveBeenCalled();
+        expect(ammo.consumeGauge).toHaveBeenCalledTimes(1);
     });
 
     it('uses the server-provided origin and angle for remote shots', () => {

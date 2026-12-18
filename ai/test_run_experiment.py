@@ -37,6 +37,12 @@ class ExperimentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             asyncio.run(run(args))
 
+    def test_invalid_port_fails_before_process_creation(self):
+        for flags in (['--port','0'],['--port','8766'],['--full','--port','65536']):
+            args=parser().parse_args(['evaluate','--run-dir','unused',*flags])
+            with self.assertRaisesRegex(ValueError,'port'):
+                asyncio.run(run(args))
+
 
 if __name__ == '__main__':
     unittest.main()

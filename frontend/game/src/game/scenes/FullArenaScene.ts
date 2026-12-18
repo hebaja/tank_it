@@ -43,6 +43,8 @@ export class FullArenaScene extends Game {
     private simulationTime = 0;
     private roundStartedAt = 0;
     private nextWallAt = 25000;
+    private wallStartMs = 25000;
+    private wallIntervalMs = 10000;
     private wallStep = -1;
     private lastOpponentDecision = -Infinity;
     private currentAction: CombatAction = 0;
@@ -70,6 +72,8 @@ export class FullArenaScene extends Game {
         this.seed = Number(params.get('trainingSeed') ?? 42);
         this.initialSeed = this.seed;
         this.maxSteps = Number(params.get('episodeSteps') ?? 1800);
+        this.wallStartMs = Number(params.get('wallStartMs') ?? 25000);
+        this.wallIntervalMs = Number(params.get('wallIntervalMs') ?? 10000);
         this.opponent = params.get('opponent') ?? 'scripted';
         if (
             ![2, 3, 4].includes(this.players) ||
@@ -79,6 +83,10 @@ export class FullArenaScene extends Game {
             !Number.isInteger(this.maxSteps) ||
             this.maxSteps < 1 ||
             this.maxSteps > 10000 ||
+            !Number.isInteger(this.wallStartMs) ||
+            this.wallStartMs < 1000 ||
+            !Number.isInteger(this.wallIntervalMs) ||
+            this.wallIntervalMs < 1000 ||
             !['random', 'scripted', 'mixed'].includes(this.opponent)
         )
             throw new Error('Invalid full-arena configuration');
@@ -189,7 +197,7 @@ export class FullArenaScene extends Game {
             wallContacts: 0,
         };
         this.roundStartedAt = this.time.now;
-        this.nextWallAt = 25000;
+        this.nextWallAt = this.wallStartMs;
         this.wallStep = -1;
         this.lastOpponentDecision = -Infinity;
         if (!this.training) this.state = 'acting';
@@ -204,7 +212,12 @@ export class FullArenaScene extends Game {
             this.simulationTime = performance.now();
             this.tweens.getDelta = () => 1000 / 60;
         }
-        this.connection = new WebSocket('ws://127.0.0.1:8765');
+        const port = Number(
+            new URLSearchParams(window.location.search).get('aiPort') ?? 8765,
+        );
+        if (!Number.isInteger(port) || port < 1 || port > 65535)
+            throw new Error('Invalid local AI server port');
+        this.connection = new WebSocket(`ws://127.0.0.1:${port}`);
         this.connection.onopen = () => this.send('reset');
         this.connection.onmessage = (event) => this.receive(event);
         this.connection.onerror = () =>
@@ -242,6 +255,8 @@ export class FullArenaScene extends Game {
                 opponent: this.opponent,
                 scenarioSeed: this.initialSeed,
                 maxSteps: this.maxSteps,
+                wallStartMs: this.wallStartMs,
+                wallIntervalMs: this.wallIntervalMs,
                 simulationMode: this.accelerated ? 'fixed-60hz' : 'realtime',
                 outcome: terminal
                     ? this.outcome
@@ -365,7 +380,7 @@ export class FullArenaScene extends Game {
         const elapsed = this.time.now - this.roundStartedAt;
         while (elapsed >= this.nextWallAt && this.wallStep < 6) {
             this.deathWallManager.applyStep(++this.wallStep);
-            this.nextWallAt += 10000;
+            this.nextWallAt += this.wallIntervalMs;
         }
         const agent = this.tankRoster.get(this.agent);
         if (agent?.active && agent.getIsSlow() && !this.wasSlow) {

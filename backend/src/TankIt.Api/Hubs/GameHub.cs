@@ -63,6 +63,8 @@ public class GameHub : Hub<IGameClient>
             }
 
             player.IsConnected = false;
+            // A dropped controller must hand the bot lease over now, not after the grace period.
+            _rooms.RefreshBotController(roomId);
             _reconnectGrace.Schedule(roomId, player.UserId, async () =>
             {
                 await ExpireDisconnectedPlayerAsync(roomId, player);
@@ -460,7 +462,10 @@ public class GameHub : Hub<IGameClient>
 
         var color = ControlledColor(request.RoomId, request.PlayerId);
         if (color is null)
+        {
+            ValidateBotActor(request.RoomId, request.PlayerId);
             return;
+        }
 
         if (_championships.TryGetByRoomId(request.RoomId, out var championship)
             && championship is not null)
@@ -539,6 +544,7 @@ public class GameHub : Hub<IGameClient>
             });
         }
         await _championships.PersistAsync(championship);
+        await BroadcastLobbyAsync(roomId);
         var roster = BotRoster(roomId);
         await Clients.Group(roomId).BotRosterChanged(roster);
         return roster;
@@ -558,6 +564,7 @@ public class GameHub : Hub<IGameClient>
             championship.Participants.Remove(participant);
         }
         await _championships.PersistAsync(championship);
+        await BroadcastLobbyAsync(roomId);
         var roster = BotRoster(roomId);
         await Clients.Group(roomId).BotRosterChanged(roster);
         return roster;
@@ -969,11 +976,11 @@ public class GameHub : Hub<IGameClient>
         if (string.IsNullOrWhiteSpace(request.RoomId))
             throw new HubException("roomId is required");
 
+        ValidateBotActor(request.RoomId, request.OwnerId);
+        ValidateBotActor(request.RoomId, request.Color);
         if (!CanCurrentPlayerFire(request.RoomId, request.Color))
             return;
 
-        ValidateBotActor(request.RoomId, request.OwnerId);
-        ValidateBotActor(request.RoomId, request.Color);
         await Clients.OthersInGroup(request.RoomId).ProjectileFired(request);
     }
 
@@ -982,6 +989,8 @@ public class GameHub : Hub<IGameClient>
         if (string.IsNullOrWhiteSpace(request.RoomId))
             throw new HubException("roomId is required");
 
+        ValidateBotActor(request.RoomId, request.OwnerId);
+        ValidateBotActor(request.RoomId, request.Color);
         await Clients.OthersInGroup(request.RoomId).ProjectileDestroyed(request);
     }
 

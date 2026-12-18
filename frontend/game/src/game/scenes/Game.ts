@@ -384,8 +384,8 @@ export class Game extends Scene {
                 });
                 this.events.emit(GameEvent.ProjectileHitProjectile);
                 if (
-                    projA.getColor() === sessionConfig.localColor ||
-                    projB.getColor() === sessionConfig.localColor
+                    projA.getOwner()?.getIsLocal() ||
+                    projB.getOwner()?.getIsLocal()
                 )
                     this.events.emit(GameEvent.ProjectilesCollide, {
                         projectileA: this.fillProjectilePayload(projA),
@@ -513,13 +513,14 @@ export class Game extends Scene {
                 .map((t) => {
                     const tank = t as Tank;
                     const body = tank.body as Phaser.Physics.Arcade.Body;
+                    const velocity = tank.getCombatVelocity();
                     return {
                         id: tank.getColor(),
                         x: tank.x,
                         y: tank.y,
                         angle: tank.angle,
-                        vx: body.velocity.x,
-                        vy: body.velocity.y,
+                        vx: velocity.x,
+                        vy: velocity.y,
                         canFire: tank.canShoot(),
                         ammo: tank.getAmmoFraction(),
                         slow: tank.getIsSlow(),
@@ -919,12 +920,13 @@ export class Game extends Scene {
         this.arenaGeneration++;
         this.neuralManager?.clear();
         this.aiColors.clear();
+        this.matchManager.reset();
 
         this.scene.resume();
         this.scene.stop('Overlay');
         this.tankGroup.clear(true, true);
         this.tankRoster.clear();
-        this.projectileGroup.clear();
+        this.projectileGroup.clear(true, true);
         this.speedSystem.clearOilGroup();
         this.deathWallManager?.reset();
 

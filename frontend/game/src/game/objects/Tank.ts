@@ -52,6 +52,8 @@ export class Tank extends Physics.Arcade.Sprite {
     private static readonly ANGLE_EPSILON = 0.5;
 
     private pendingRemote?: { x: number; y: number; angle: number };
+    private remoteVelocity = { x: 0, y: 0 };
+    private remoteUpdatedAt = -Infinity;
 
     static preload(scene: Scene) {
         scene.load.image(Color.blue, 'sprites/tank_blue.png');
@@ -238,6 +240,17 @@ export class Tank extends Physics.Arcade.Sprite {
         return this.isSlow;
     }
 
+    getCombatVelocity(): { x: number; y: number } {
+        if (this.isLocal)
+            return {
+                x: this.body?.velocity.x ?? 0,
+                y: this.body?.velocity.y ?? 0,
+            };
+        return this.scene.time.now - this.remoteUpdatedAt < 150
+            ? { ...this.remoteVelocity }
+            : { x: 0, y: 0 };
+    }
+
     setLocallyControlled(value: boolean) {
         this.setVelocity(0, 0);
         this.isLocal = value;
@@ -358,7 +371,7 @@ export class Tank extends Physics.Arcade.Sprite {
         if (!this.ammoGauge.getCanFire()) {
             this.scene.events.emit(GameEvent.ProjectileFireFail, {
                 roomId: sessionConfig.roomId,
-                color: sessionConfig.localColor,
+                color: this.color,
             });
             return;
         }
@@ -390,7 +403,7 @@ export class Tank extends Physics.Arcade.Sprite {
         );
         this.projectile.depth = GAME_CONFIG.depth.projectile;
 
-        if (this.isLocal)
+        if (this.isLocal && !payload)
             this.scene.events.emit(GameEvent.ProjectileFire, {
                 roomId: sessionConfig.roomId,
                 ownerId: this.color,
@@ -415,6 +428,26 @@ export class Tank extends Physics.Arcade.Sprite {
     }
 
     receiveRemoteState(payload: TankMovedPayload) {
+        const elapsed = (this.scene.time.now - this.remoteUpdatedAt) / 1000;
+        if (this.pendingRemote && elapsed > 0 && elapsed < 1) {
+            this.remoteVelocity = {
+                x: Math.max(
+                    -150,
+                    Math.min(
+                        150,
+                        (payload.position.x - this.pendingRemote.x) / elapsed,
+                    ),
+                ),
+                y: Math.max(
+                    -150,
+                    Math.min(
+                        150,
+                        (payload.position.y - this.pendingRemote.y) / elapsed,
+                    ),
+                ),
+            };
+        }
+        this.remoteUpdatedAt = this.scene.time.now;
         this.pendingRemote = {
             x: payload.position.x,
             y: payload.position.y,
@@ -442,7 +475,9 @@ export class Tank extends Physics.Arcade.Sprite {
     }
 
     fireRemoteProjectile(payload: ProjectilePayload) {
-        this.fire(payload);
+        // The owner already validated ammo. Local clock drift must not erase a
+        // valid shot, and a delayed pre-transfer packet must never be re-sent.
+        this.spawnProjectile(payload);
         this.ammoGauge.consumeGauge();
     }
 

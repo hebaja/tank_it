@@ -1353,3 +1353,91 @@ agora produz um DTO novo, e não reutiliza a referência do JoinRoom original.
 `NeuralPolicy.test.ts` testa saída linear negativa/ReLU/argmax e rejeição de
 sensor/músculo/peso inválido; `main.test.ts` confere roteamento explícito de prática
 e arena completa. Ainda não é a aprovação de desempenho do modelo em treino.
+
+### 5.5 Bots no lobby, transferência e partida real
+
+| Arquivo                                                                 | Situação | Funções/símbolos e por que existem                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `frontend/app/src/net/contracts.ts`                                     | Alterado | `PlayerInfo`/`BotRosterPayload` espelham a classificação e lease oficiais. Tipos, sem funções.                                                                                                                                                                                                                                                                                                                                                                              |
+| `frontend/app/src/net/LobbyHubConnection.ts`                            | Alterado | `addBot`/`removeBot` invocam os métodos oficiais; `onBotRosterChanged`/`offBotRosterChanged` permitem sincronizar a lista sem reconectar. Lobby não solicita ClaimBotControl.                                                                                                                                                                                                                                                                                               |
+| `frontend/app/src/shell/LobbyScreen.tsx`                                | Alterado | `changeBot` gerencia vaga e erros em inglês; callback estável `onBotRoster` recebe alterações. `joinRoom`, `leaveRoom` e cleanup pareiam listeners. Botões Add/Remove AI usam apenas cores livres; Start exige ao menos dois participantes e espera alterações pendentes. Humano mantém sua cor/teclado.                                                                                                                                                                    |
+| `frontend/app/src/shell/LobbyScreen.test.tsx`                           | Alterado | FakeHub espelha gerência/roster; teste adiciona/remove bot sem perder o humano; testes de Start incluem o segundo participante exigido; cleanup verifica o novo listener.                                                                                                                                                                                                                                                                                                   |
+| `backend/tests/TankIt.Api.Tests/Hubs/GameHubBotTests.cs`                | Novo     | Quatro testes verificam participante persistido sem identidade humana, inclusão no match, lease por conexão (inclusive duas abas do mesmo usuário), transferência apenas para cliente de jogo, revogação, rejeição de invasão de cor, gerência externa e disparo/destruição de projétil por não proprietário.                                                                                                                                                               |
+| `backend/tests/TankIt.Api.Tests/Integration/GameHubIntegrationTests.cs` | Alterado | `Bots_UseRealSignalRLease_MovementAndOwnershipTransfer` usa duas conexões SignalR reais, rejeita movimento indevido, recebe movimento válido e observa transferência após disconnect.                                                                                                                                                                                                                                                                                       |
+| `backend/tests/TankIt.Api.Tests/Integration/BrowserBotMatchTests.cs`    | Novo     | `BrowserFactAttribute` marca o teste local como ignorado sem URL explícita. `FullMatch_NeuralBotsHumanKeyboardOwnershipTransferAndSettlement` inicia Kestrel em porta efêmera, JWTs de teste e EF InMemory isolado, cria dois humanos/dois bots, executa Chrome e confere término/persistência. Não acessa banco de produção.                                                                                                                                               |
+| `ai/browser_client.mjs`                                                 | Novo     | `launchBrowser` cria Chrome/perfil temporário e devolve `tab`/`close`; classe `Tab` fornece `command`, `evaluate`, `waitFor`, `navigate`, `close`, com timeout e coleta de erros. CDP usa Node/Chrome existentes, sem dependência npm adicional. Perfil temporário exclusivo é removido ao encerrar.                                                                                                                                                                        |
+| `ai/browser_match.mjs`                                                  | Novo     | `makePage` abre cada cliente com sessão de teste isolada; fluxo verifica controle humano, rede carregada, bots agindo, espelho remoto, transferência e Overlay após partida completa. Não força vencedor nem teleporta tanques. Tokens vêm de variáveis do processo e não são impressos.                                                                                                                                                                                    |
+| `frontend/game/src/game/main.ts`                                        | Alterado | `diagnostics` expõe a instância Phaser somente com `aiDiagnostics=1` para inspeção automatizada. Não muda o controlador.                                                                                                                                                                                                                                                                                                                                                    |
+| `frontend/game/src/game/objects/Tank.ts`                                | Alterado | `getCombatVelocity` usa velocidade real no local e estimativa recente de posições no remoto; `receiveRemoteState` atualiza essa estimativa sem mover fisicamente o remoto. Evita ensinar “inimigos móveis” e apresentar velocidade sempre zero na partida online. `fireRemoteProjectile` respeita o tiro já autorizado pelo dono mesmo com drift de recarga e não o retransmite após troca de lease. Falha de tiro informa a cor do tanque correto, não sempre a do humano. |
+| `frontend/game/src/game/objects/Tank.test.ts`                           | Alterado | Confere modo externo sem reset de velocidade/teclado, velocidade remota expirada, tiro recebido durante drift e ausência de reenvio após transferência.                                                                                                                                                                                                                                                                                                                     |
+| `frontend/game/src/game/scenes/Game.ts`                                 | Alterado | Interceptações usam autoridade de qualquer tanque local, incluindo bots, para publicar colisão; os sensores usam velocidade remota estimada.                                                                                                                                                                                                                                                                                                                                |
+| `backend/src/TankIt.Api/Hubs/GameHub.cs`                                | Alterado | `ProjectileDestroy` aplica a mesma proteção de lease de disparo para projéteis de bots.                                                                                                                                                                                                                                                                                                                                                                                     |
+
+**Evidência inicial:** 82 testes do app passaram; 172 testes C# passaram, incluindo
+lease real SignalR. O teste local adicional de Chrome concluiu uma partida normal
+com dois humanos/dois bots, transferência e gravação, em 44 s. Esse teste usou o
+checkpoint candidato do duelo para validar integração, não para aprovar qualidade
+com quatro jogadores. A primeira asserção de movimento era excessivamente presa
+a 200 ms de relógio de parede: com treino/Chrome concorrentes havia um único
+frame físico nesse intervalo. Foi substituída por espera limitada até movimento
+real (>5 px), sem falsificar input nem alterar a simulação.
+
+Também foram corrigidos dois erros de compilação **do novo teste**, antes da
+execução: declaração C# `var` múltipla e nome `FinishedAt` (o modelo usa `EndedAt`).
+Um aviso React de `flexWrap` foi corrigido usando `sx`; não foi silenciado.
+
+Com o jogo dev ativo em 5178, o comando opt-in é:
+
+```bash
+TANKIT_BROWSER_GAME_URL=http://127.0.0.1:5178/ .dotnet/dotnet test backend/TankIt.sln --no-restore --filter FullyQualifiedName~BrowserBotMatchTests
+```
+
+### 5.6 Currículo completo e medidas intermediárias
+
+| Corrida local                             | Política / cenário                                                            | Resultado observado                                                                                                                               |
+| ----------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `full-curriculum-duel-20261218`           | 1.000 episódios de treino; 2 tanques, adversário misto, seed 42               | 190.895 decisões, 190.640 updates, 1.007,5 s; 384 vitórias/616 derrotas durante exploração (não é avaliação). Últimos 100 episódios: 50 vitórias. |
+| `full-eval-duel-scripted-20261218`        | Pesos congelados; 50 duelos vs programado, cenário seed 2026                  | 21/50 vitórias, sem timeout/erro.                                                                                                                 |
+| `full-baseline-duel-scripted-20261218`    | Ações aleatórias; mesmos 50 cenários iniciais e adversário                    | 3/50 vitórias, sem timeout/erro.                                                                                                                  |
+| `full-eval-four-scripted-before-20261218` | Rede do duelo congelada; 4 tanques vs 3 programados, seed 2026                | 7/50 vitórias; ainda insuficiente para declarar concluída a adaptação a quatro participantes.                                                     |
+| `full-curriculum-four-20261218`           | Retoma checkpoint do duelo; 1.500 episódios previstos vs 3 adversários mistos | Em execução. Configuração/histórico do checkpoint preservados, replay recomeça vazio. Não se contam resultados futuros como concluídos.           |
+
+O duelo de treino registrou 383 abates atribuídos ao agente, 478 interceptações,
+73 barris destruídos perto do adversário, 116 entradas em óleo e 13.758 decisões
+de movimento bloqueado. Há 384 vitórias porque o ambiente pode eliminar o outro
+tanque sem atribuir abate ao agente. Esses contadores mostram eventos exercitados,
+não que a rede aprendeu a evitar todos os perigos.
+
+**Fixture de estresse, separada da regra normal:** `FullArenaScene.create` valida
+`wallStartMs`/`wallIntervalMs`; `resetRound`/`update` usam esses valores e `result`
+os registra. `ai/run_experiment.py` expõe `--wall-start-ms` e `--wall-interval-ms`.
+Defaults continuam 25.000/10.000 ms, iguais ao servidor. Valores menores (mínimo
+1.000 ms) permitem testar fechamento cedo; resultados desses testes serão
+identificados como estresse, não misturados às partidas normais.
+
+`combat.test.ts` também passou a conferir desvio de óleo em caminhos equivalentes
+e abandono de movimento quando o bot perde autoridade. A exportação atual em
+`public/models/combat-v1.json` é **candidata para integração**, ainda não a aprovação
+final do treino de quatro participantes; será substituída e identificada na entrega.
+
+#### 5.6.1 Regressões de round e acompanhamento
+
+- O teste local foi repetido em modo campeonato, concluindo **dois rounds** e
+  persistindo ambos em 93 s, ainda com o candidato do duelo. `BrowserBotMatchTests`
+  aceita `TANKIT_BROWSER_MODE=championship`; `browser_match.mjs` solicita Next pelo
+  evento usado pelo Overlay e confere o reset antes do segundo round.
+- Ao preparar esse teste foi corrigido `Game.handleMatchStarted`: chama
+  `matchManager.reset()` e destrói os projéteis antigos (`clear(true, true)`). Sem
+  reset, a trava `ended` do primeiro round continuaria armada nos seguintes.
+- `ai/run_experiment.py` passou a aceitar `--port` para avaliações simultâneas em
+  arena completa; `FullArenaScene.connect` valida a porta e mantém o host fixo
+  local. `browser_smoke.mjs` acompanha a porta indicada por `AI_SERVER_PORT`.
+  `test_run_experiment.py` rejeita portas inválidas antes de abrir processos.
+  A porta padrão continua 8765; o treino em andamento não foi interrompido.
+- `export_model.export_policy` inclui 32 casos numéricos (seed fixa), configuração
+  de treino e SHA-256 do checkpoint de origem quando chamado pelo CLI. Isso permite
+  verificar qual modelo foi entregue e se o cálculo JavaScript acompanha PyTorch.
+
+O primeiro bloco completo está no commit `36f5d2c`; os artefatos locais de treino
+continuam preservados em `ai/runs/`. O arquivo público candidato ainda não deve
+ser confundido com um checkpoint que venceu a avaliação final de quatro tanques.

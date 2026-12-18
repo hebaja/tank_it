@@ -76,6 +76,19 @@ describe('combat-v1 sensors and demonstrator', () => {
         expect(s[31]).toBe(1);
         expect(() => observeCombat(state, 'missing')).toThrow('active tank');
     });
+    it('routes away from oil when an equally short dry path is available', () => {
+        const state = world();
+        state.tanks[1].x = 224;
+        state.tanks[1].y = 224;
+        const original = waypoint(state, state.tanks[0], state.tanks[1]);
+        state.oils = [original];
+        const dry = waypoint(state, state.tanks[0], state.tanks[1]);
+        expect(dry).not.toEqual(original);
+        const observation = observeCombat(state, 'blue');
+        expect(
+            Math.abs(observation[27]) + Math.abs(observation[28]),
+        ).toBeGreaterThan(0);
+    });
 });
 
 describe('CombatMotor', () => {
@@ -110,5 +123,13 @@ describe('CombatMotor', () => {
         motor.update();
         expect(t.applyAction).toHaveBeenCalledTimes(3);
         expect(t.setVelocity).toHaveBeenLastCalledWith(0, 0);
+    });
+    it('abandons retained translation after ownership is lost', () => {
+        const t = tank(),
+            motor = new CombatMotor();
+        motor.set(t, 1);
+        vi.spyOn(t, 'getIsLocal').mockReturnValue(false);
+        motor.update();
+        expect(t.applyAction).toHaveBeenCalledTimes(1);
     });
 });
