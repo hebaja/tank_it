@@ -21,6 +21,7 @@ class DQNConfig:
     combat_schema: str = 'combat-v1'
     demonstration_steps: int = 0
     imitation_weight: float = 0.0
+    balance_imitation: bool = False
     gamma: float = 0.99
     learning_rate: float = 0.001
     batch_size: int = 64
@@ -37,6 +38,8 @@ class DQNConfig:
             raise ValueError("Unsupported observation or hidden layer size")
         if self.combat_schema not in ('combat-v1','combat-v2'):
             raise ValueError('Unsupported combat schema')
+        if type(self.balance_imitation) is not bool:
+            raise ValueError('Imitation balancing must be boolean')
         if type(self.demonstration_steps) is not int or self.demonstration_steps < 0 or not math.isfinite(self.imitation_weight) or self.imitation_weight < 0:
             raise ValueError("Invalid demonstration configuration")
         for name in ('batch_size', 'replay_capacity', 'learning_starts', 'target_update_every', 'epsilon_decay_steps'):
@@ -106,7 +109,12 @@ class DQNAgent:
         labeled = [i for i,item in enumerate(batch) if item.teacher_action is not None]
         if labeled and self.config.imitation_weight:
             labels = torch.tensor([batch[i].teacher_action for i in labeled],dtype=torch.int64)
-            loss = loss + self.config.imitation_weight * nn.functional.cross_entropy(values[labeled],labels)
+            weights = None
+            if self.config.balance_imitation:
+                counts = torch.bincount(labels, minlength=6).float()
+                present = int((counts > 0).sum())
+                weights = (len(labels) / (present * counts.clamp_min(1))).clamp(.5,8)
+            loss = loss + self.config.imitation_weight * nn.functional.cross_entropy(values[labeled],labels,weight=weights)
         if not torch.isfinite(loss):
             raise ValueError("Training loss is not finite")
         self.optimizer.zero_grad(set_to_none=True)

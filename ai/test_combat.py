@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import torch
@@ -19,6 +20,18 @@ def combat_message(**kwargs):
 
 
 class CombatTests(unittest.TestCase):
+    def test_balanced_imitation_increases_rare_action_weight_without_changing_the_network(self):
+        agent = DQNAgent(DQNConfig(observation_size=36,hidden_size=64,combat_schema='combat-v2',
+                                  batch_size=64,learning_starts=64,imitation_weight=4,balance_imitation=True))
+        for label in [1]*59+[5]*4+[2]:
+            agent.memory.push(Experience([0.]*36,label,0,[0.]*36,False,False,label))
+        original=torch.nn.functional.cross_entropy
+        with patch('torch.nn.functional.cross_entropy',wraps=original) as loss:
+            self.assertTrue(torch.isfinite(torch.tensor(agent.learn())))
+            weights=loss.call_args.kwargs['weight']
+            self.assertGreater(weights[2],weights[1])
+            self.assertLessEqual(float(weights.max()),8)
+        self.assertEqual(sum(p.numel() for p in agent.policy.parameters()),6918)
     def test_export_preserves_pytorch_values_and_refuses_legacy_architecture(self):
         agent = self.agent()
         with tempfile.TemporaryDirectory() as directory:

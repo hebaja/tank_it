@@ -5,7 +5,7 @@ import asyncio
 import json
 import math
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -22,6 +22,7 @@ def parser(mode):
     result.add_argument('--episodes', type=int, default=100 if mode == 'train' else 20)
     result.add_argument('--port', type=int, default=8765)
     result.add_argument('--combat-schema',choices=['combat-v1','combat-v2'],default='combat-v1')
+    result.add_argument('--balance-imitation',action='store_true')
     result.add_argument('--seed', type=int, default=42)
     result.add_argument('--run-dir', type=Path)
     result.add_argument('--checkpoint', type=Path, help='Load trusted weights and optimizer state')
@@ -60,6 +61,11 @@ async def run(mode, args):
     directory.mkdir(parents=True, exist_ok=False)
     metrics = directory / 'episodes.jsonl'
     checkpoint = directory / 'checkpoint.pt'
+    if args.balance_imitation:
+        if mode != 'train':
+            raise ValueError('Imitation balancing can only be changed during training')
+        # Explicit opt-in fine-tuning override; dimensions/weights are untouched.
+        agent.config = replace(agent.config, balance_imitation=True)
     done, connected = asyncio.Event(), asyncio.Event()
     failures = []
     claimed = False

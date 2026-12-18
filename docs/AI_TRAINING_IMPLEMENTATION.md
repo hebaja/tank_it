@@ -1517,3 +1517,81 @@ análise serão executados junto da próxima verificação. O treino v2 principa
 bundle de produção estável; edições de fonte não alteram uma arena em andamento.
 Avaliações em dev não devem coexistir com edições/HMR desses arquivos: as próximas
 corridas serão iniciadas depois dos commits e mantidas sem alterações de frontend.
+
+### 5.9 Retomada, ações raras e verificação mecânica
+
+O bundle anterior do treino v2 também abortou, depois de **411 episódios** e
+80.550 updates, antes de receber as proteções de ciclo de vida da seção 5.8.
+Foram preservados 25 mil comandos demonstrados, 129 episódios dessa fase (32
+vitórias) e 282 de epsilon-greedy (33 vitórias). Foi uma execução interrompida,
+não 1.200 episódios concluídos. O executor antigo também precisou de encerramento
+do browser restante; a revisão fail-fast elimina essa espera nas novas corridas.
+
+Depois das proteções, `full-v2-eval70k-20261218` completou **50/50** episódios
+sem erro/timeout com pesos congelados do snapshot de 70.729 updates: **9 vitórias**
+contra três programados, 28 abates, 43 interceptações, cinco barris próximos ao
+inimigo, oito entradas em óleo e 841 contatos bloqueados. Não é a avaliação final.
+
+O trace alinhado de 7.659 decisões mostrou **94,37% de concordância** com o
+demonstrador, mas somente **0/88** situações em que o demonstrador escolheria ré
+foram acertadas. Para tiro foram 325/412 (78,88%). A média alta escondia uma
+classe rara importante. Concordância não equivale a taxa de vitória.
+
+**Ajuste explícito:** `full-v2-balanced-20261218` retoma os 80.550 updates com
+buffer vazio, cenário seed 74 e rede seed 7, até 1.000 episódios/2.400 s. Usa o
+bundle corrigido, tempo de round e `--balance-imitation`. A perda auxiliar pondera
+classes inversamente à frequência no minibatch, limitada a pesos entre 0,5 e 8.
+Isso não força uma ação durante jogo/avaliação; muda apenas o gradiente no treino.
+Arquitetura/pesos iniciais e configuração restante do checkpoint são preservados.
+
+| Arquivo                                                 | Situação nesta revisão | Funções/símbolos e propósito                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ai/agent.py`                                           | Alterado               | `DQNConfig.balance_imitation` persiste/valida a opção; `learn` calcula pesos por classe somente quando ela está ativa. Defaults antigos continuam sem balanceamento.                                                                                                                                                                                                                                                     |
+| `ai/runner.py`                                          | Alterado               | Flag de balanceamento só permite alteração em modo train; `replace` troca explicitamente a configuração imutável ao retomar, sem reinterpretar pesos nem resetar arquitetura.                                                                                                                                                                                                                                            |
+| `ai/run_experiment.py`                                  | Alterado               | Expõe/valida/encaminha `--balance-imitation` apenas no treino completo.                                                                                                                                                                                                                                                                                                                                                  |
+| `ai/test_combat.py`                                     | Alterado               | Novo teste exige maior peso para a classe rara, limites finitos e os mesmos 6.918 parâmetros.                                                                                                                                                                                                                                                                                                                            |
+| `ai/browser_arena.mjs`                                  | Novo                   | Fixture local via CDP: abre prática e carrega a rede, confere um humano/três bots; depois interrompe os bots **somente para injetar condições mecânicas controladas**. Testa remoção real de parede, barril→óleo, overlap/desaceleração, aviso/morte pela parede, tecla R, restauração de mapa/munição e ausência de óleo atrasado do round anterior. Não conta essas condições injetadas como vitórias nem como treino. |
+| `frontend/game/src/game/ai/NeuralCombatManager.test.ts` | Novo                   | Testes de carregamento único, decisões de 50 ms, movimento entre decisões, nenhum controle remoto, carregamento tardio após destroy e erro visível em inglês sem fallback.                                                                                                                                                                                                                                               |
+| `frontend/game/src/game/ai/NeuralPolicy.test.ts`        | Alterado               | Teste adicional lê o JSON público e confere os 32 casos PyTorch e seus argmax. CI exige que o artefato realmente exista.                                                                                                                                                                                                                                                                                                 |
+| `frontend/game/public/models/combat-v2.json`            | Novo                   | Artefato portátil com pesos/bias, contrato de sensores/músculos, configuração, hash do checkpoint e 32 casos de paridade. **Candidato inicial** desse bloco: snapshot de 70.729 updates, ainda será substituído se o treino balanceado for aprovado. Não contém funções executáveis.                                                                                                                                     |
+| `README.md`                                             | Alterado               | Link de entrada para este roteiro; sem funções.                                                                                                                                                                                                                                                                                                                                                                          |
+| `frontend/game/README.md`                               | Alterado               | Corrige status local/online antigo e documenta lobby, prática, inferência sem Python, contrato v2 e limites de autoridade; sem funções.                                                                                                                                                                                                                                                                                  |
+
+**Validação desse bloco:** 37 testes Python e 135 do jogo passaram. Fixture de
+arena passou com todos os indicadores verdadeiros. Teste online v2 em campeonato
+completou dois rounds e persistência em 66 s; sem forçar resultado nem usar
+demonstrador nos bots. Modelo do teste: candidato de 70.729 updates. Para repetir
+a fixture mecânica: `node ai/browser_arena.mjs` com dev server em 5178 (ou
+`AI_GAME_URL` apontando para o servidor escolhido).
+
+### 5.10 Guia curto para revisar a entrega completa
+
+Não tente aprender pelos 6.918 números do JSON. Leia nesta ordem:
+
+1. **Dados:** `combat.ts`, lista `COMBAT_FEATURES` e `observeCombat`. São 36 números
+   descrevendo o momento atual; `waypoint` oferece direção de navegação, não ação.
+2. **Cérebro:** `model.py`, `TankBrain.forward`. Cada Linear soma entradas×pesos+bias;
+   ReLU age só nas ocultas. Saem seis valores, não seis movimentos simultâneos.
+3. **Escolha:** `NeuralPolicy.action` ou `DQNAgent.select_action`. O índice do maior
+   valor escolhe a ação. No treino, exploração/demonstrações podem escolher outra.
+4. **Músculos:** `CombatMotor.set/update` → `Tank.applyAction`. A decisão vira movimento,
+   giro ou um disparo. O motor não escolhe estratégia.
+5. **Consequência:** `FullArenaScene.onCombatEvent/onTankEliminated/publishStep`.
+   A física real gera nova observação, recompensa e término; não o modelo.
+6. **Memória e aprendizado:** `TrainingSession.handle` monta a experiência da ação
+   anterior; `ReplayBuffer` guarda transições; `DQNAgent.learn` calcula perda TD,
+   perda auxiliar, backward e Adam. **É aqui que pesos mudam.**
+7. **Jogar com o aprendido:** `export_model.py` → JSON → `NeuralPolicy` no navegador.
+   A partida não chama backward, não altera pesos e não precisa de Python.
+8. **Multiplayer:** `Game.configurePlayer` e `GameHub.ClaimBotControl`. A lease define
+   **quem executa** o bot e publica eventos; não qual ação a rede escolhe.
+
+O desenho mental é: **mundo → sensores → rede → índice da ação → motor → mundo**.
+Durante treino há um segundo caminho: **resultado → experiência → minibatch →
+perda → gradientes → novos pesos**. O demonstrador fornece exemplos nessa fase;
+não é uma saída escondida do controlador publicado.
+
+Limite importante: a política é híbrida (planejador de rota + MLP treinada com
+recompensas e exemplos), não um agente que descobriu toda a estratégia sozinho.
+Conclusão e métricas finais serão acrescentadas após a última avaliação, incluindo
+o que ainda falha. Os resultados anteriores permanecem como histórico de aprendizado.

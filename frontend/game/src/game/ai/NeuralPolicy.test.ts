@@ -5,6 +5,7 @@ import {
     type PolicyArtifact,
 } from './NeuralPolicy';
 import { COMBAT_FEATURES, COMBAT_SCHEMA } from './combat';
+import { readFileSync } from 'node:fs';
 
 function artifact(): PolicyArtifact {
     return {
@@ -28,6 +29,30 @@ function artifact(): PolicyArtifact {
 }
 
 describe('released neural policy', () => {
+    it('reproduces all committed PyTorch golden cases, including the chosen action', () => {
+        const data = JSON.parse(
+            readFileSync(
+                new URL(
+                    '../../../public/models/combat-v2.json',
+                    import.meta.url,
+                ),
+                'utf8',
+            ),
+        ) as PolicyArtifact;
+        const policy = new NeuralPolicy(data);
+        expect(data.parityCases).toHaveLength(32);
+        for (const sample of data.parityCases!) {
+            const values = policy.values(sample.observation);
+            values.forEach((value, i) =>
+                expect(Math.abs(value - sample.values[i])).toBeLessThanOrEqual(
+                    1e-4 * Math.max(1, Math.abs(value)),
+                ),
+            );
+            expect(policy.action(sample.observation)).toBe(
+                sample.values.indexOf(Math.max(...sample.values)),
+            );
+        }
+    });
     afterEach(() => vi.unstubAllGlobals());
     it('requires valid PyTorch parity data and never accepts missing/NaN outputs', async () => {
         vi.stubGlobal('document', { baseURI: 'http://localhost/' });
