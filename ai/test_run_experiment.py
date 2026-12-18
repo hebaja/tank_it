@@ -50,6 +50,12 @@ class ExperimentTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'port'):
                 asyncio.run(run(args))
 
+    def test_curriculum_requires_a_valid_full_arena_interval(self):
+        for flags in (['--curriculum-every','4'],['--full','--curriculum-every','101'],['--full','--curriculum-every','-1']):
+            args=parser().parse_args(['train','--run-dir','unused',*flags])
+            with self.assertRaisesRegex(ValueError,'curriculum'):
+                asyncio.run(run(args))
+
 
 if __name__ == '__main__':
     unittest.main()

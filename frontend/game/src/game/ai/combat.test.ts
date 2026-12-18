@@ -5,6 +5,7 @@ import {
     lineOfSight,
     observeCombat,
     waypoint,
+    wallSchedule,
     type CombatWorld,
 } from './combat';
 import { CombatMotor } from './CombatMotor';
@@ -39,6 +40,27 @@ function world(): CombatWorld {
 }
 
 describe('combat-v2 sensors and demonstrator', () => {
+    it('mixes real match timings with explicit hazard episodes without changing defaults', () => {
+        expect(wallSchedule(1, 0, 25000, 10000)).toEqual({
+            start: 25000,
+            interval: 10000,
+        });
+        expect(wallSchedule(1, 0, 1000, 3000)).toEqual({
+            start: 1000,
+            interval: 3000,
+        });
+        expect(wallSchedule(3, 4, 1000, 3000)).toEqual({
+            start: 25000,
+            interval: 10000,
+        });
+        expect(wallSchedule(4, 4, 1000, 3000)).toEqual({
+            start: 1000,
+            interval: 3000,
+        });
+        expect(() => wallSchedule(1, -1, 1000, 3000)).toThrow(
+            'Invalid wall curriculum',
+        );
+    });
     it('represents the route directly relative to the cannon, not tiny world deltas', () => {
         const state = world();
         const aligned = observeCombat(state, 'blue');

@@ -76,6 +76,30 @@ export type CombatAction = 0 | 1 | 2 | 3 | 4 | 5;
 const clamp = (value: number) => Math.max(-1, Math.min(1, value));
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
+/** Training-only schedule; zero keeps every episode at the configured timing. */
+export function wallSchedule(
+    episode: number,
+    every: number,
+    start: number,
+    interval: number,
+) {
+    if (
+        !Number.isInteger(episode) ||
+        episode < 1 ||
+        !Number.isInteger(every) ||
+        every < 0 ||
+        every > 100 ||
+        !Number.isInteger(start) ||
+        start < 1000 ||
+        !Number.isInteger(interval) ||
+        interval < 1000
+    )
+        throw new Error('Invalid wall curriculum');
+    return every > 0 && episode % every !== 0
+        ? { start: 25000, interval: 10000 }
+        : { start, interval };
+}
+
 export function cellAt(world: CombatWorld, point: Point): number {
     const x = Math.floor(point.x / world.tileSize);
     const y = Math.floor(point.y / world.tileSize);

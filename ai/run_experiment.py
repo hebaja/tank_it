@@ -29,6 +29,7 @@ def parser():
     result.add_argument('--opponent', choices=['random','scripted','mixed'], default='scripted')
     result.add_argument('--wall-start-ms', type=int, default=25000)
     result.add_argument('--wall-interval-ms', type=int, default=10000)
+    result.add_argument('--curriculum-every',type=int,default=0)
     result.add_argument('--demonstration-steps', type=int, default=0)
     result.add_argument('--imitation-weight', type=float, default=0)
     result.add_argument('--balance-imitation',action='store_true')
@@ -77,6 +78,8 @@ async def run(args):
         raise ValueError('Invalid experiment port (custom ports require the full arena)')
     if args.balance_imitation and (not args.full or args.mode != 'train'):
         raise ValueError('Imitation balancing requires full-arena training')
+    if not 0<=args.curriculum_every<=100 or (args.curriculum_every and not args.full):
+        raise ValueError('Invalid full-arena curriculum interval')
     root = Path(__file__).resolve().parent.parent
     entry = {'train': 'train.py', 'evaluate': 'evaluate.py', 'infer': 'server.py'}[args.mode]
     arguments = [sys.executable, f'ai/{entry}', '--run-dir', args.run_dir,
@@ -101,6 +104,7 @@ async def run(args):
         query = urlencode({'training': 1, 'trainingFast': 0 if args.realtime else 1,
                            'fullTraining': 1 if args.full else 0, 'players': args.players, 'opponent':args.opponent,
                            'wallStartMs':args.wall_start_ms, 'wallIntervalMs':args.wall_interval_ms,
+                           'curriculumEvery':args.curriculum_every,
                            'aiPort':args.port,
                            'trainingAngleRange': args.angle_range, 'trainingSeed': args.scenario_seed,
                            'episodeSteps': args.episode_steps or (1800 if args.full else 300)})

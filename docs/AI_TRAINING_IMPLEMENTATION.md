@@ -1600,3 +1600,83 @@ o que ainda falha. Os resultados anteriores permanecem como histórico de aprend
 `node:fs`, mas o tsconfig do jogo é de navegador e não inclui tipos Node. A leitura
 foi substituída por importação Vite `?raw`, sem adicionar dependências de servidor
 ao frontend. Typecheck e os 135 testes do jogo passaram com essa correção.
+
+### 5.11 Avaliação de seleção e currículo de fechamento
+
+Snapshot de seleção **132.716 updates**, ainda não a escolha final publicada:
+
+| Corrida                              | Cenário / política                                            | Vitórias   | Erros / cortes |
+| ------------------------------------ | ------------------------------------------------------------- | ---------- | -------------- |
+| `full-v2-eval-balanced130k-20261218` | 4 tanques, rede vs 3 programados, seed 2026                   | **25/100** | 0 / 0          |
+| `full-v2-baseline-four-20261218`     | 4 tanques, ações aleatórias vs 3 programados, mesmo cenário   | **4/100**  | 0 / 0          |
+| `full-v2-eval-duel-20261218`         | 2 tanques, rede vs programado, seed 2026                      | **25/50**  | 0 / 0          |
+| `full-v2-eval-three-20261218`        | 3 tanques, rede vs 2 programados, seed 2026                   | **18/50**  | 0 / 0          |
+| `full-v2-eval-duel-random-20261218`  | 2 tanques, rede vs adversário aleatório                       | **38/50**  | 0 / 0          |
+| `full-v2-eval-four-random-20261218`  | 4 tanques, rede vs 3 aleatórios                               | **30/50**  | 0 / 0          |
+| `full-v2-stress-four-20261218`       | 4 tanques, aviso com 1 s e anéis a cada 3 s, vs 3 programados | **3/30**   | 0 / 0          |
+
+As avaliações têm `updates_during_run=0`. A referência aleatória usa a mesma
+sequência de cenários iniciais, não um replay físico idêntico da partida. No teste
+de 100 com programados, houve vitórias nas quatro cores: green 10/25, red 8/31,
+dark 3/14 e blue 4/30. Distribuição/sucesso variam por spawn; não se promete
+dificuldade uniforme nem agente imbatível.
+
+O novo trace de 16.817 decisões mostrou 91,72% de concordância total com o
+demonstrador — **menor** que os 94,37% anteriores, embora o desempenho melhorasse.
+Ré passou para **85/197 (43,15%)** e tiro para **733/838 (87,47%)**. Isso ilustra
+por que otimizar apenas a média de classificação esconderia erros relevantes.
+Não se pode atribuir toda a diferença só ao balanceamento: também houve mais
+updates e os conjuntos de estados visitados são diferentes.
+
+**Currículo de fechamento:** as partidas normais do treino terminavam em geral
+antes de o anel realmente explodir; até 461 episódios o máximo foi 624 decisões,
+~31 s, contra primeira explosão normal em ~35 s. A fixture mecânica não substitui
+experiência da rede. Por isso foi criada a corrida `full-v2-hazards-20261218`,
+partindo do snapshot de 132.716: **350 episódios concluídos**, 29.738 novos updates
+(total 162.454), 87 vitórias durante exploração, 203,2 s, sem erros/cortes. Usou
+seed 75, adversários mistos e fechamento 1.000/3.000 ms para gerar exemplos de
+fuga/centro com frequência. É um ramo do currículo, não soma de todos os updates
+do outro treino normal em paralelo. Será comparado em partida normal e estresse
+antes de escolher pesos para publicação.
+
+Uma tentativa de iniciar a pré-avaliação em tempo real usou uma porta ainda
+ocupada por outra corrida (`full-v2-realtime-preflight-20261218`). Falhou antes da
+conexão com `address already in use`, sem episódios e sem alterar pesos. Não entra
+na tabela de desempenho; a medição em tempo real será repetida com porta livre e
+sem treinos concorrentes para não confundir contenção de CPU com comportamento.
+
+Esses resultados usam os arquivos/funções já inventariados; esta etapa acrescenta
+evidência neste documento, sem introduzir outro controlador ou dependência.
+
+### 5.12 Currículo misto após rejeitar o ramo de fechamento
+
+**Ramo rejeitado:** `full-v2-hazards-eval-normal-20261218` venceu apenas **5/100**
+no cenário normal; `full-v2-hazards-eval-stress-20261218`, **2/50** no fechamento
+acelerado. Ambos concluíram sem erros/cortes e sem updates. Portanto, 87 vitórias
+durante o treino desse ramo não justificam publicá-lo. Os pesos anteriores foram
+mantidos. A queda é compatível com esquecimento/distribuição enviesada ao treinar
+apenas perigo e reiniciar o replay; essa explicação é uma hipótese, não uma prova
+causal isolada.
+
+**Próxima tentativa:** `full-v2-mixed-curriculum-20261218` parte novamente do
+snapshot saudável de 132.716 updates, não do ramo que regrediu. São até 500
+episódios, seed 76, com **três rounds normais e um de fechamento acelerado** em
+cada ciclo de quatro. O mesmo replay contém os dois regimes para não apagar
+imediatamente os exemplos normais. Nenhuma métrica futura é tratada como resultado.
+
+| Arquivo                                           | Situação nesta revisão | Funções/símbolos e propósito                                                                                                                                                                                                                                                     |
+| ------------------------------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `frontend/game/src/game/ai/combat.ts`             | Alterado               | `wallSchedule` valida episódio/intervalos e devolve tempos normais ou de fixture conforme o ciclo explícito; não participa da escolha neural de ações.                                                                                                                           |
+| `frontend/game/src/game/ai/combat.test.ts`        | Alterado               | Confere defaults, fixture permanente, ciclos 3+1 e rejeição de intervalo inválido.                                                                                                                                                                                               |
+| `frontend/game/src/game/scenes/FullArenaScene.ts` | Alterado               | `create` lê/valida `curriculumEvery`; `resetRound` seleciona tempos ativos; `update` usa intervalo ativo e `result` registra o regime real daquele episódio. Default zero mantém comportamento anterior. A partida online `Game` continua com tempos do servidor, sem currículo. |
+| `ai/run_experiment.py`                            | Alterado               | Expõe/valida `--curriculum-every` e o leva à URL completa.                                                                                                                                                                                                                       |
+| `.gitignore`                                      | Alterado               | Ignora apenas `frontend/game/dist-curriculum/`, bundle temporário usado para não reconstruir o diretório servido ao treino normal ainda em andamento. Sem funções.                                                                                                               |
+
+O bundle temporário é servido localmente em 5180 e usa Python em 8767. O treino
+normal continua em 5179/8765; avaliações usam porta livre separada. Não foram
+interrompidos serviços do usuário nem modificadas regras online para facilitar
+a avaliação. Os 136 testes do jogo passaram após essa alteração.
+
+`ai/test_run_experiment.py` também foi alterado: o novo teste
+`test_curriculum_requires_a_valid_full_arena_interval` rejeita currículo fora da
+arena completa e intervalos inválidos antes de abrir processos.

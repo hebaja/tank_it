@@ -12,6 +12,7 @@ import {
     COMBAT_SCHEMA,
     demonstrationAction,
     observeCombat,
+    wallSchedule,
     type CombatAction,
 } from '../ai/combat';
 
@@ -45,6 +46,9 @@ export class FullArenaScene extends Game {
     private nextWallAt = 25000;
     private wallStartMs = 25000;
     private wallIntervalMs = 10000;
+    private curriculumEvery = 0;
+    private activeWallStartMs = 25000;
+    private activeWallIntervalMs = 10000;
     private wallStep = -1;
     private lastOpponentDecision = -Infinity;
     private currentAction: CombatAction = 0;
@@ -74,6 +78,13 @@ export class FullArenaScene extends Game {
         this.maxSteps = Number(params.get('episodeSteps') ?? 1800);
         this.wallStartMs = Number(params.get('wallStartMs') ?? 25000);
         this.wallIntervalMs = Number(params.get('wallIntervalMs') ?? 10000);
+        this.curriculumEvery = Number(params.get('curriculumEvery') ?? 0);
+        wallSchedule(
+            1,
+            this.curriculumEvery,
+            this.wallStartMs,
+            this.wallIntervalMs,
+        );
         this.opponent = params.get('opponent') ?? 'scripted';
         if (
             ![2, 3, 4].includes(this.players) ||
@@ -198,7 +209,15 @@ export class FullArenaScene extends Game {
         };
         this.roundStartedAt = this.time.now;
         this.combatStartedAt = this.roundStartedAt;
-        this.nextWallAt = this.wallStartMs;
+        const schedule = wallSchedule(
+            this.episode,
+            this.curriculumEvery,
+            this.wallStartMs,
+            this.wallIntervalMs,
+        );
+        this.activeWallStartMs = schedule.start;
+        this.activeWallIntervalMs = schedule.interval;
+        this.nextWallAt = schedule.start;
         this.wallStep = -1;
         this.lastOpponentDecision = -Infinity;
         if (!this.training) this.state = 'acting';
@@ -256,8 +275,9 @@ export class FullArenaScene extends Game {
                 opponent: this.opponent,
                 scenarioSeed: this.initialSeed,
                 maxSteps: this.maxSteps,
-                wallStartMs: this.wallStartMs,
-                wallIntervalMs: this.wallIntervalMs,
+                wallStartMs: this.activeWallStartMs,
+                wallIntervalMs: this.activeWallIntervalMs,
+                curriculumEvery: this.curriculumEvery,
                 simulationMode: this.accelerated ? 'fixed-60hz' : 'realtime',
                 outcome: terminal
                     ? this.outcome
@@ -384,7 +404,7 @@ export class FullArenaScene extends Game {
         const elapsed = this.time.now - this.roundStartedAt;
         while (elapsed >= this.nextWallAt && this.wallStep < 6) {
             this.deathWallManager.applyStep(++this.wallStep);
-            this.nextWallAt += this.wallIntervalMs;
+            this.nextWallAt += this.activeWallIntervalMs;
         }
         const agent = this.tankRoster.get(this.agent);
         if (agent?.active && agent.getIsSlow() && !this.wasSlow) {

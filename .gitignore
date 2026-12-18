@@ -12,6 +12,7 @@ node_modules
 .husky/_/
 dist
 dist-ssr
+frontend/game/dist-curriculum/
 *.local
 frontend/app/playwright-report/
 frontend/app/test-results/
