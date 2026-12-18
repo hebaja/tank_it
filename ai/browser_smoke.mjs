@@ -36,6 +36,13 @@ browser.on('error', (error) => {
 });
 let socket;
 let command;
+for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.once(signal, () => {
+        socket?.close();
+        browser.kill('SIGTERM');
+        process.exit(130);
+    });
+}
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 try {
     let port;

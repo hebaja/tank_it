@@ -829,6 +829,96 @@ O Vite de desenvolvimento na 5178 é usado no diagnóstico. Não editar/recompil
 o bundle servido no meio de uma corrida; registrar os parâmetros da URL junto
 do checkpoint para não misturar ambientes.
 
+### 4.6 Iniciar uma corrida sem disputar a inicialização
+
+**Problema encontrado:** no build de produção, o navegador carregou antes da
+inicialização de PyTorch/servidor. A cena corretamente parou na falha de conexão,
+mas o smoke ainda aguardava `stop`. Na primeira referência com ângulos variados,
+recarregar a página depois de o servidor ficar pronto permitiu concluir os 30
+episódios. O tempo total dessa corrida inclui a espera; não mede somente throughput.
+
+**Criado:** [`ai/run_experiment.py`](../ai/run_experiment.py). Automatiza **uma**
+corrida com prazo explícito; não é um serviço de treinamento infinito e não
+substitui o runner nem o modelo. Vite/preview precisam estar iniciados.
+
+| Função nova           | Por que existe                                                                                                                                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `parser()`            | Separa modo, checkpoint, hiperparâmetros, seed da rede e seed/amplitude do cenário, URL, limite de passos e prazo máximo. `--realtime` desliga a aceleração.                                                        |
+| `wait_ready(process)` | Lê a saída de Python até a mensagem de servidor escutando. Evita um `sleep` arbitrário ou abrir a página antes da porta ficar pronta. EOF antes disso é erro.                                                       |
+| `relay(process)`      | Continua transmitindo logs do servidor enquanto o navegador roda, evitando encher o pipe e mantendo progresso visível.                                                                                              |
+| `run(args)`           | Inicia Python, espera readiness com limite de 120 s, abre smoke com a URL correta e exige sucesso dos dois processos. Ao falhar/interromper, envia SIGINT aos filhos e só força encerramento após prazo de limpeza. |
+
+**Alterado:** [`ai/browser_smoke.mjs`](../ai/browser_smoke.mjs).
+Callbacks novos para `SIGINT`/`SIGTERM` fecham a conexão de depuração e o navegador
+filho antes de sair. Isso evita deixar Chrome órfão se o experimento for interrompido.
+
+**Criado:** [`ai/test_run_experiment.py`](../ai/test_run_experiment.py), classe
+`ExperimentTests`. Seus métodos novos são:
+
+- `test_parser_keeps_scenario_and_network_seeds_separate`: protege os dois tipos de seed.
+- `test_waits_for_listening_message_after_startup_output`: confirma que mensagens de
+  inicialização não são confundidas com servidor pronto.
+- `test_server_exit_before_ready_is_an_error`: cobre falha antes de escutar.
+- `test_invalid_timeout_fails_before_process_creation`: rejeita prazo inválido sem abrir processos.
+
+Os callbacks assíncronos locais `check()` dos dois testes de readiness preparam
+um `StreamReader` simulado. Não iniciam rede ou navegador nos testes unitários.
+
+Exemplo de execução completa, a partir da raiz, com diretório ainda inexistente:
+
+```bash
+# Terminal 1: build estável, sem recarregar o treino por edição de arquivos.
+./node_modules/.bin/yarn --cwd frontend/game build-nolog
+cd frontend/game
+./node_modules/.bin/vite preview --config vite/config.prod.mjs --host 127.0.0.1 --port 5179 --strictPort
+```
+
+```bash
+# Terminal 2, raiz do repositório: Python e navegador são iniciados em ordem.
+.venv/bin/python ai/run_experiment.py train --episodes 1500 --angle-range 90 --scenario-seed 42 --learning-rate 0.0003 --epsilon-decay-steps 50000 --timeout-seconds 900 --run-dir ai/runs/my-aim-training
+```
+
+Para avaliar sem aprender, trocar modo por `evaluate`, informar `--checkpoint`,
+escolher `--policy greedy` ou `random` e usar outro diretório. Para uma comparação
+pareada, executar cada política separadamente com a **mesma** `--scenario-seed`
+e amplitude. O modo `compare` continua disponível, mas seus dois grupos percorrem
+trechos consecutivos da sequência de ângulos, não os mesmos ângulos pareados.
+
+### 4.7 Roteiro de estudo: o que revisar ao acordar
+
+Não é necessário ler tudo de uma vez. Siga a ordem abaixo e tente responder a
+pergunta de cada linha antes de ir para a próxima:
+
+| Ordem | Arquivo/função                                                          | O que você deve conseguir explicar                                                                                                                 |
+| ----- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | `experience.py`: `Experience`; `contracts.ts`: `StepResult`             | Qual a diferença entre resultado de uma ação e experiência completa? O resultado não carrega sozinho o estado anterior e a ação enviada.           |
+| 2     | `TrainingScene.receiveCommand`, `update`, `finishAction`, `publishStep` | Quem escolhe a ação, durante quanto tempo ela age e em que ponto os sensores seguintes são lidos? Por que o tiro não é repetido em todo frame?     |
+| 3     | `TrainingScene.createCollisions`, `makeResult`, `resetEpisode`          | De onde vêm +50/-50? Por que guardar sensores antes de destruir? Por que reset não é uma experiência nova?                                         |
+| 4     | `protocol.py`: `GameResult.parse`, `Sequence.accept`                    | Como impedir que mensagem inválida, duplicada ou de outro episódio contamine o aprendizado?                                                        |
+| 5     | `session.py`: `TrainingSession.handle`                                  | Onde ficam estado/ação pendentes? Como são unidos à recompensa e ao próximo estado que chegam depois?                                              |
+| 6     | `replay_buffer.py`: `push`, `sample`                                    | Por que copiar os sensores e sortear experiências antigas, em vez de aprender apenas com o último frame?                                           |
+| 7     | `model.py`: `TankBrain.forward`; `agent.py`: `select_action`            | Por que a saída tem seis valores Q e não seis comandos? Como `argmax` transforma esses valores em um índice de ação?                               |
+| 8     | `agent.py`: `targets`, `learn`                                          | Qual é o valor-alvo, o que a loss compara e em que linha os pesos mudam? Por que `no_grad` na decisão/alvo e não na previsão usada por `backward`? |
+| 9     | `runner.py`: `record`, `run`; `run_experiment.py`: `run`                | Quem grava métricas/checkpoint, quem transporta mensagens e quem apenas inicia processos? Essas responsabilidades não pertencem ao neurônio.       |
+| 10    | `summary.json` e `episodes.jsonl` de cada corrida                       | A taxa de vitória melhorou sobre a rede inicial e a política aleatória? A avaliação fez zero updates? O cenário e as seeds eram comparáveis?       |
+
+Exemplo **didático**, não uma linha apresentada como medição real:
+
+1. Python recebe observação `s`, escolhe ação 4 e guarda `(s, 4)` em `pending`.
+2. O jogo gira, termina a janela e manda observação `s2`, recompensa 0 e sem término.
+3. A sessão cria `Experience(s, 4, 0, s2, False, False)` e coloca no replay.
+4. Depois do warmup, `learn` sorteia um lote, incluindo experiências anteriores.
+5. Para cada item, compara `Q(s, ação_executada)` com
+   `recompensa + gamma * max(Q_alvo(s2))`, retirando o futuro somente na destruição.
+6. `loss.backward()` calcula os gradientes; `optimizer.step()` altera os pesos.
+7. A próxima ação usa os pesos atuais, mas pode ser aleatória por exploração.
+
+**Conceitos que não devem ser confundidos:** um episódio termina por vitória/corte;
+uma atualização de pesos usa um lote e pode acontecer a cada passo; um checkpoint
+é um arquivo de estado do agente; uma avaliação executa ações sem chamar `learn`.
+Um treino que concluiu sem exceção pode produzir uma política ruim. Por isso as
+medições de antes/depois fazem parte da entrega, não são um detalhe opcional.
+
 ## Inventário consolidado desta task
 
 **Criados:** `docs/AI_TRAINING_IMPLEMENTATION.md`, `ai/protocol.py`, `ai/test_protocol.py`,

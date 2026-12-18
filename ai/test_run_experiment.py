@@ -1,0 +1,42 @@
+import asyncio
+import contextlib
+import io
+import unittest
+from types import SimpleNamespace
+
+from run_experiment import parser, run, wait_ready
+
+
+class ExperimentTests(unittest.TestCase):
+    def test_parser_keeps_scenario_and_network_seeds_separate(self):
+        args = parser().parse_args(['train', '--run-dir', 'unused', '--scenario-seed', '2026', '--seed', '42'])
+        self.assertEqual(args.scenario_seed, 2026)
+        self.assertEqual(args.seed, 42)
+        self.assertFalse(args.realtime)
+
+    def test_waits_for_listening_message_after_startup_output(self):
+        async def check():
+            reader = asyncio.StreamReader()
+            reader.feed_data(b'Loading weights\nWaiting for the game at ws://127.0.0.1:8765\n')
+            reader.feed_eof()
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                await wait_ready(SimpleNamespace(stdout=reader))
+            self.assertIn('Loading weights', output.getvalue())
+        asyncio.run(check())
+
+    def test_server_exit_before_ready_is_an_error(self):
+        async def check():
+            reader = asyncio.StreamReader()
+            reader.feed_eof()
+            with self.assertRaisesRegex(RuntimeError, 'before.*ready'):
+                await wait_ready(SimpleNamespace(stdout=reader))
+        asyncio.run(check())
+
+    def test_invalid_timeout_fails_before_process_creation(self):
+        args = parser().parse_args(['train', '--run-dir', 'unused', '--timeout-seconds', '0'])
+        with self.assertRaises(ValueError):
+            asyncio.run(run(args))
+
+
+if __name__ == '__main__':
+    unittest.main()
