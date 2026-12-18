@@ -14,6 +14,19 @@ Este arquivo registra o que mudou, onde e por quê, no estilo do roteiro do radi
 Cada entrega relevante inclui código, testes, atualização deste registro e commit.
 Mensagens de erro e logs de execução são em inglês; explicações são em português.
 
+## Como ler o detalhamento
+
+Cada etapa abaixo identifica seus arquivos e os símbolos que implementam a entrega.
+**Novo** significa criado nesta task; **alterado** já existia e teve comportamento
+modificado; **reutilizado** já existia e não foi alterado. Um arquivo alterado pode
+conter métodos novos. Métodos de classe também são funções, mas pertencem a um objeto.
+
+Os nomes correspondem à versão atual do código, não a funções intermediárias que
+foram removidas. Callbacks sem nome são identificados pelo evento que atendem.
+Arquivos de tipos, dependências e entrada do programa não necessariamente definem
+funções: isso é indicado explicitamente, sem inventar uma função para cada arquivo.
+Os caminhos dos títulos são links relativos a este documento.
+
 ## Situação das etapas
 
 | Etapa | Conteúdo                                              | Situação  |
@@ -53,6 +66,17 @@ aproximadamente 100 ms; não existem resultados, reset ou otimização dos pesos
 consultada; índice de 27/10 está desatualizado para estes arquivos. A implementação
 é baseada na leitura direta do código atual, sem tratar o grafo como prova de cobertura.
 
+### 1.1.1 Arquivo criado: este roteiro
+
+[`docs/AI_TRAINING_IMPLEMENTATION.md`](AI_TRAINING_IMPLEMENTATION.md) não contém
+funções executáveis. Existe para ligar cada decisão aos arquivos, funções, testes
+e comandos correspondentes. Também registra o que foi validado e o que ainda não
+foi demonstrado, para não confundir integração funcionando com IA já treinada.
+
+As etapas seguintes atualizaram este mesmo arquivo junto de suas entregas; ele
+não foi recriado em cada etapa. O detalhamento por função foi acrescentado na
+revisão documental solicitada depois da implementação, sem alterar o programa.
+
 ## 1.2 Episódios no Phaser
 
 **Alterados:**
@@ -74,6 +98,114 @@ para testes (inteiro entre 1 e 10000).
 
 O inimigo não atira: -50 é implementado/testado, mas não ocorre naturalmente contra esse alvo.
 
+### 1.2.1 Arquivo alterado: contratos do jogo
+
+[`frontend/game/src/game/contracts.ts`](../frontend/game/src/game/contracts.ts)
+**não define funções**. Define os formatos que o TypeScript usa para conferir o
+código antes da execução:
+
+| Símbolo           | Situação | O que define e por que existe                                                                                                               |
+| ----------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Observation`     | Novo     | Obtém o tipo de retorno de `Tank.getObservation`. Evita manter uma segunda definição divergente dos seis sensores.                          |
+| `Action`          | Novo     | União `0 \| 1 \| 2 \| 3 \| 4 \| 5`. Restringe os comandos reconhecidos pelo tanque no código TypeScript.                                    |
+| `StepResult`      | Alterado | Usa `Observation` e reúne recompensa, destruição, corte por tempo e `info`. Separa o resultado da simulação do comando escolhido pela rede. |
+| `TrainingMessage` | Novo     | Envolve `StepResult` com `type`, `requestId`, `episode` e `step`. Permite associar cada resposta à solicitação e ao episódio corretos.      |
+
+Esses tipos não validam o JSON que chega pela rede em tempo de execução. Essa
+responsabilidade pertence a `receiveCommand` no jogo e ao protocolo Python.
+
+### 1.2.2 Arquivo alterado: cena de treinamento
+
+[`frontend/game/src/game/scenes/TrainingScene.ts`](../frontend/game/src/game/scenes/TrainingScene.ts)
+é o ambiente de treino: executa a física e mede o resultado. **Não ajusta pesos.**
+
+| Função/método              | Situação                              | Quem chama e por que existe                                                                                                                                                                                                              |
+| -------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `create()`                 | Alterado                              | O Phaser chama ao iniciar a cena. Valida `episodeSteps`, guarda a camada de spawn e monta arena/grupos/tanques/colisões. Conecta depois do evento `CREATE`, quando a cena já pode ser pausada corretamente.                              |
+| `connectToPython()`        | Alterado                              | Chamado após `CREATE`. Abre um único WebSocket, pausa a simulação e liga os callbacks de abertura, mensagem e falha. Na abertura envia o primeiro resultado `reset`, em vez de pedir uma ação sem contexto.                              |
+| `sendResult(type, result)` | Novo                                  | Chamado na abertura, em `publishStep` e no reset. Recebe o tipo e o resultado, incrementa `requestId`, envia o envelope JSON e espera pausado. Evita que tiros e recarga avancem enquanto Python decide.                                 |
+| `receiveCommand(event)`    | Novo, substitui `receiveAction`       | Chamado por `connection.onmessage`. Confere identificador, tipo e ação inteira entre 0 e 5; trata `stop`, `reset` ou inicia uma ação. Desconta a espera do relógio dos tweens e agenda o fim da janela de 100 ms.                        |
+| `makeResult(): StepResult` | Novo                                  | Chamado ao montar um resultado. Devolve sensores atuais ou o snapshot terminal, recompensa, flags e diagnóstico. Centraliza a montagem para abertura, passo e reset não enviarem formatos diferentes.                                    |
+| `finishAction()`           | Novo                                  | Chamado pelo timer ou pela colisão terminal. Troca `acting` por `finishing`, remove o timer e agenda `publishStep` no `POST_UPDATE`. Evita publicar sensores antes de a física do frame terminar.                                        |
+| `publishStep`              | Nova propriedade com função           | Executada uma vez no `POST_UPDATE`. Incrementa o passo, monta o resultado, marca se precisa de reset, zera a recompensa pendente e envia `step_result`. Impede repetir a mesma recompensa no passo seguinte.                             |
+| `resetEpisode()`           | Novo                                  | Chamado por `receiveCommand` após término/corte. Destrói tiros/tanques, avança o episódio, limpa contadores/snapshot, recria os tanques e envia `reset`. Mantém mapa, colisores e socket para não acumular recursos.                     |
+| `update()`                 | Alterado                              | O Phaser chama a cada frame ativo. Reaplica movimento/giro durante a janela, mas não repete tiro. Aborta se algum tanque desaparecer sem snapshot terminal, pois isso produziria um resultado inválido.                                  |
+| `createCollisions()`       | Alterado                              | Chamado uma vez por `create`. Registra colisores entre tanques, projétil/tanque e projétil/projétil. A mudança relevante registra o término antes da destruição.                                                                         |
+| Callback projétil × tanque | Alterado dentro de `createCollisions` | A física chama ao colidir. Ignora objetos inativos e o dono do tiro; captura sensores antes de destruir, define +50/-50 uma única vez e chama `finishAction`. Existe para preservar a observação final e atribuir o resultado ao agente. |
+| `disconnectFromPython()`   | Alterado                              | Chamado no desligamento ou parada. Agora também remove `publishStep` pendente do `POST_UPDATE`, além de limpar timers, callbacks e conexão. Evita publicação depois de a execução encerrar.                                              |
+
+Os métodos abaixo **já existiam e foram reutilizados**, mas são necessários para
+entender como as funções novas operam:
+
+| Método/callback reutilizado  | Por que participa do fluxo                                                                                                                                                                                                 |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `constructor()`              | Dá à cena a chave `TrainingScene`, usada pelo Phaser para identificá-la.                                                                                                                                                   |
+| `preload()`                  | Carrega mapa, tileset e recursos de tanque/projétil/munição antes de criar objetos.                                                                                                                                        |
+| `createMap()`                | Monta somente o piso, configura câmera/limites e devolve a camada `tanks_spawn`. Fornece posições válidas sem incluir obstáculos nesta primeira tarefa.                                                                    |
+| `createGroups()`             | Cria grupos físicos de tanques e projéteis. Os mesmos grupos continuam ligados aos colisores após cada reset.                                                                                                              |
+| `createTanks(layer)`         | Lê os spawns azul/vermelho, cria dois tanques novos, vincula os inimigos e desliga seus `Tank.update` automáticos. Assim teclado e bot de regras não disputam o controle com Python. Também recompõe a munição ao resetar. |
+| Callback projétil × projétil | Destrói ambos os tiros ativos ao colidirem, preservando essa regra física; não concede recompensa de interceptação neste MVP.                                                                                              |
+| `pauseSimulation()`          | Guarda o instante real da pausa e chama `sys.pause`. Permite descontar essa espera dos tweens ao receber uma ação.                                                                                                         |
+| `startResponseTimeout()`     | Usa timer do navegador, não da cena, para detectar ausência de resposta em 5 s mesmo com a física pausada.                                                                                                                 |
+| `stopControl(reason)`        | Zera velocidade, pausa, desconecta e registra o motivo. Falha de transporte encerra a execução sem fabricar derrota ou experiência.                                                                                        |
+
+`requestAction` e `receiveAction` pertenciam ao fluxo anterior. Os nomes atuais
+são `sendResult` e `receiveCommand`. Não foi criada uma função chamada `step(action)`:
+a responsabilidade de um passo está dividida entre receber a ação, executá-la,
+`finishAction` e `publishStep`.
+
+### 1.2.3 Arquivo alterado: testes da cena
+
+[`frontend/game/src/game/scenes/TrainingScene.test.ts`](../frontend/game/src/game/scenes/TrainingScene.test.ts)
+foi refeito para o protocolo de episódios. Seus auxiliares são de teste, não parte
+do jogo enviado ao navegador:
+
+| Função/auxiliar                     | Por que existe                                                                                                                                                        |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `setup()`                           | Monta cena, mapa com dois spawns, grupos, relógio, eventos e socket simulados. Permite testar uma decisão sem iniciar Phaser/WebSocket reais.                         |
+| `last()` dentro de `setup`          | Lê e converte a última mensagem enviada. Permite verificar o resultado exato publicado pela cena.                                                                     |
+| `command(data)` dentro de `setup`   | Simula a resposta de Python com o identificador do pedido atual. Evita duplicar a preparação de mensagens em cada teste.                                              |
+| `advance()` dentro de `setup`       | Executa o callback do timer e emite `postupdate`. Reproduz a ordem “janela encerrada → física concluída → resultado”.                                                 |
+| `Events.once/off/emit`              | Simulam registro, remoção e emissão única dos eventos. Tornam observável se a cena espera a física e limpa listeners.                                                 |
+| `Socket.constructor/receive`        | Registram as conexões simuladas e entregam JSON ao `onmessage`. `send` e `close` são mocks para inspecionar envio e encerramento.                                     |
+| `Tank` simulado: construtor e mocks | Guarda instâncias/argumentos e simula observação, ação, velocidade e destruição. `destroy` marca o tanque inativo, permitindo detectar leituras depois da destruição. |
+| Callbacks `beforeEach/afterEach`    | Isolam relógio, globais e mocks entre testes; impedem que um cenário contamine o seguinte.                                                                            |
+
+Os callbacks de `it`/`it.each` não têm nomes de função próprios. Estas são as
+famílias de verificação, totalizando **13 casos**, incluindo os parametrizados:
+
+| Verificação                               | Por que existe                                                                                     |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Criação de dois tanques e `reset` limpo   | Confirma episódio 1, passo 0 e recompensa inicial 0.                                               |
+| Movimento mantido e resultado após física | Confirma que sensores não são enviados prematuramente.                                             |
+| Tiro único e resposta duplicada           | Evita gastar munição a cada frame ou executar duas decisões ao mesmo tempo.                        |
+| Destruição do inimigo/agente, dois casos  | Confirma snapshot antes do `destroy`, recompensa +50/-50 uma só vez e reset posterior.             |
+| Corte por limite e reset                  | Confirma limpeza de grupos sem duplicar colisores/socket.                                          |
+| Comando inválido, quatro casos            | Rejeita ação 6, ação textual, reset fora de hora e identificador incorreto sem inventar transição. |
+| `stop` do Python                          | Confirma encerramento e remoção dos timers.                                                        |
+| Timeout durante pausa e shutdown          | Confirma que a proteção funciona mesmo com a cena pausada e pode ser limpa.                        |
+| Relógio dos tweens                        | Confirma que o tempo esperando Python não vira avanço de recarga.                                  |
+
+### 1.2.4 Arquivos alterados: projétil e regressão de limpeza
+
+[`frontend/game/src/game/objects/Projectile.ts`](../frontend/game/src/game/objects/Projectile.ts):
+
+| Função/método             | Situação                    | Por que existe ou foi alterado                                                                                                        |
+| ------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `handleWorldBounds(body)` | Nova propriedade com função | Destrói somente este projétil quando seu corpo alcança a borda. Guarda uma referência estável de callback para ser removida depois.   |
+| `constructor(...)`        | Alterado                    | Registra `handleWorldBounds` no evento `worldbounds`, em vez de uma função anônima sem referência para limpeza.                       |
+| `destroy(fromScene?)`     | Alterado                    | Remove exatamente o listener registrado antes de chamar o destrutor do Phaser. Evita listeners acumulados após muitos tiros e resets. |
+
+[`frontend/game/src/game/objects/Projectile.test.ts`](../frontend/game/src/game/objects/Projectile.test.ts):
+
+- Callback novo de `it('removes its exact listener when destroyed between episodes', ...)`:
+  verifica identidade do callback passado a `on` e a `off`, não apenas a existência de uma remoção.
+- `createScene()` e `createProjectile(overrides)` são auxiliares existentes
+  **reutilizados sem alteração**. Já disponibilizavam o mock de `world.off` e
+  devolviam `world`, permitindo observar a limpeza sem iniciar a física real.
+- Os demais testes de identidade, dono, cor e velocidade foram preservados para
+  proteger o comportamento de projéteis usado também fora do treino.
+
 ## 1.3 Protocolo jogo/Python
 
 **Criados:** `ai/protocol.py`, `ai/test_protocol.py`.
@@ -89,6 +221,48 @@ transporte abortam sem inventar transição. Atualizar navegador e servidor junt
 
 **Validação:** 103 testes do jogo e 5 testes Python de protocolo passaram. A contagem do jogo
 mudou por substituição dos testes do protocolo antigo. TypeScript/lint fazem parte do fechamento.
+
+### 1.3.1 Arquivo criado: validação do protocolo
+
+[`ai/protocol.py`](../ai/protocol.py) existe para transformar JSON externo em dados
+confiáveis **antes** de eles alcançarem a memória e a atualização dos pesos.
+
+| Função/método               | Entrada → saída e motivo                                                                                                                                                                      |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `observation(value)`        | Lista recebida → seis `float` finitos. Rejeita tamanho errado, booleanos e NaN/infinito; evita alimentar a rede com sensores inválidos.                                                       |
+| `GameResult.parse(message)` | Dicionário da mensagem → `GameResult` validado. Confere tipo, identificadores, recompensa, flags, `info` e regras de reset; traduz os campos externos para a representação usada pela sessão. |
+| `Sequence.__init__()`       | Inicia `previous = None`. Cada sessão tem seu próprio histórico de sequência.                                                                                                                 |
+| `Sequence.accept(result)`   | Recebe `GameResult`, valida a progressão e guarda o último aceito; não devolve uma ação. Rejeita duplicatas, saltos, troca indevida de episódio e passo depois do término sem reset.          |
+
+`GameResult` é uma dataclass imutável: seu construtor é gerado por `@dataclass`,
+não escrito manualmente. `parse` valida o conteúdo; `Sequence.accept` valida a
+ordem. São responsabilidades separadas porque uma mensagem bem formada ainda
+pode ser uma resposta atrasada de outro passo.
+
+### 1.3.2 Arquivo criado: testes do protocolo
+
+[`ai/test_protocol.py`](../ai/test_protocol.py): todas as funções abaixo são novas.
+
+| Função/método                                             | O que verifica e por que existe                                                                                            |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `message(...)`                                            | Fabrica um envelope válido com campos substituíveis. Simplifica criar mensagens boas e adulterar apenas o campo sob teste. |
+| `ProtocolTests.test_episode_sequence_and_timeout_reset()` | Aceita reset → passo com corte → reset seguinte; protege o caminho normal entre episódios.                                 |
+| `test_duplicate_and_cross_episode_transition_rejected()`  | Rejeita duplicatas e troca de episódio fora de hora; evita registrar a mesma ação duas vezes ou unir episódios.            |
+| `test_terminal_requires_reset()`                          | Exige reset após destruição; impede continuar usando um tanque destruído.                                                  |
+| `test_bad_data_rejected()`                                | Rejeita sensores/recompensa/flags/diagnóstico inválidos antes do aprendizado.                                              |
+| `test_reset_cannot_have_reward_or_terminal_flags()`       | Garante que a observação inicial não carregue recompensa/término do episódio anterior.                                     |
+
+Os quatro últimos métodos também pertencem a `ProtocolTests`. `unittest.main()`
+é uma função da biblioteca, chamada no bloco de execução direta, não criada aqui.
+
+### 1.3.3 Arquivo alterado: entrada do servidor
+
+[`ai/server.py`](../ai/server.py) foi adaptado ao novo protocolo nesta fase e depois
+consolidado na etapa 2.2. **Na versão atual não declara funções próprias:** importa
+`main` de `runner.py` e chama `main('infer')` quando executado diretamente.
+O recebimento atual está no callback `handle(connection)` de `runner.run`, que
+encaminha os dados a `TrainingSession.handle`. Não procurar o handler antigo
+`receive_messages` neste arquivo: ele não é mais a implementação vigente.
 
 ## 2.1 Aprendizado DQN
 
@@ -118,6 +292,78 @@ Referências técnicas:
 - [Tutorial DQN do PyTorch](https://docs.pytorch.org/tutorials/intermediate/reinforcement_q_learning.html).
 - [Terminação e truncamento no Gymnasium](https://gymnasium.farama.org/tutorials/gymnasium_basics/handling_time_limits/).
 
+### 2.1.1 Arquivo criado: memória de experiências
+
+[`ai/replay_buffer.py`](../ai/replay_buffer.py) guarda experiências **em RAM**, não
+em tabela de banco. Todas as funções de `ReplayBuffer` abaixo são novas:
+
+| Método                       | Entrada → saída e motivo                                                                                                                                                            |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `__init__(capacity, seed=0)` | Cria fila de capacidade limitada e gerador aleatório próprio. Descarta automaticamente os itens mais antigos quando enche, evitando crescimento ilimitado.                          |
+| `push(experience)`           | Recebe `Experience` e guarda uma cópia, incluindo as listas de sensores. Impede que alterações posteriores no estado reescrevam o passado usado para treinar.                       |
+| `sample(size)`               | Devolve uma amostra aleatória sem repetição, rejeitando tamanho inválido. Mistura momentos diferentes da partida em vez de treinar somente com passos consecutivos muito parecidos. |
+| `__len__()`                  | Devolve quantas experiências existem. Permite a `learn` verificar se já há dados suficientes para warmup e lote.                                                                    |
+
+Quem preenche essa memória é `TrainingSession.handle`; quem sorteia o lote é
+`DQNAgent.learn`. A memória não escolhe ações nem calcula recompensa.
+
+### 2.1.2 Arquivo criado: agente e atualização dos pesos
+
+[`ai/agent.py`](../ai/agent.py) coordena a rede, a exploração, o aprendizado e o
+checkpoint. Todas as funções abaixo são novas.
+
+| Função/método                               | Quem chama e por que existe                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DQNConfig.__post_init__()`                 | A dataclass chama depois de construir a configuração. Valida lote, capacidade, warmup, intervalo da rede-alvo, gamma, taxa de aprendizado e faixa de epsilon. Evita iniciar um treino com parâmetros incoerentes.                                                                                                                               |
+| `DQNAgent.__init__(config=None)`            | Chamado por `runner.run` ou `load`. Cria rede principal, cópia alvo sem gradientes, Adam, Huber loss, replay e contadores. Centraliza todos os componentes que precisam permanecer consistentes entre si.                                                                                                                                       |
+| Propriedade `epsilon`                       | Lida por `select_action` e pelas métricas. Calcula a probabilidade de exploração a partir do número de decisões, decaindo de 1.0 a 0.05. É acessada como `agent.epsilon`, sem parênteses.                                                                                                                                                       |
+| `select_action(observation, explore=False)` | Chamado pela sessão. Recebe seis sensores e devolve ação inteira 0–5. Com exploração pode sortear; caso contrário escolhe `argmax` dos seis valores Q. Usa `no_grad`: decidir não exige construir o grafo do aprendizado.                                                                                                                       |
+| `targets(rewards, next_states, terminated)` | Chamado por `learn`. Devolve os valores-alvo do lote usando a rede-alvo. Soma futuro descontado somente quando não houve destruição; corte por tempo não zera esse futuro. Usa `no_grad` para o alvo não ser otimizado junto da previsão.                                                                                                       |
+| `learn()`                                   | Chamado pela sessão após inserir uma transição de treino. Antes do warmup devolve `None`; depois sorteia lote, compara Q da ação executada com o alvo, calcula loss, faz `backward`, limita gradientes e executa `optimizer.step`. Sincroniza a rede-alvo no intervalo configurado e devolve a loss numérica. **É aqui que os pesos aprendem.** |
+| `save(path)`                                | Chamado pelo runner periodicamente e ao encerrar treino. Grava configuração, redes, Adam e contadores em arquivo temporário e faz substituição atômica. Reduz o risco de deixar um checkpoint parcialmente escrito.                                                                                                                             |
+| `DQNAgent.load(path)`                       | Chamado pelo runner quando há `--checkpoint`. Lê um checkpoint confiável, confere versão/arquitetura e devolve agente restaurado. Evita aplicar pesos de um formato incompatível. Replay e estado aleatório não são restaurados.                                                                                                                |
+
+`DQNConfig` tem construtor gerado pela dataclass; não há um `__init__` manual
+nessa classe. A separação importante é: `select_action` decide, `targets` calcula
+o objetivo numérico e `learn` efetivamente altera os parâmetros.
+
+### 2.1.3 Arquivo criado: testes do agente e replay
+
+[`ai/test_agent.py`](../ai/test_agent.py) contém **oito testes novos** e dois
+auxiliares novos:
+
+| Função/método                                                        | O que verifica e por que existe                                                                                                                                                                                                     |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `transition(terminal=True, truncated=False)`                         | Fabrica experiência simples, permitindo testar memória/alvos sem depender do jogo.                                                                                                                                                  |
+| `AgentTests.agent(**kwargs)`                                         | Fabrica agente com lote/warmup pequenos e sincronização rápida. Os testes conseguem provocar atualizações com poucos dados.                                                                                                         |
+| `ReplayTests.test_capacity_sample_and_sensor_copy()`                 | Confirma capacidade limitada, cópia defensiva, amostragem e rejeição de lote maior que a memória.                                                                                                                                   |
+| `AgentTests.test_terminal_removes_bootstrap_but_timeout_keeps_it()`  | Compara alvos numéricos conhecidos: terminal dá 4; não terminal, incluindo corte externo, dá 5 no exemplo. Protege a fórmula de aprendizado.                                                                                        |
+| `test_warmup_does_not_update_weights()`                              | Confirma ausência de atualização quando faltam experiências.                                                                                                                                                                        |
+| `test_learning_changes_policy_then_synchronizes_target()`            | Confirma alteração real da rede principal, atraso da rede-alvo e cópia no intervalo certo, sem gradientes na alvo.                                                                                                                  |
+| `test_greedy_evaluation_does_not_change_epsilon_memory_or_weights()` | Verifica ação gulosa repetível, contador de decisões, memória e updates intactos. A comparação explícita de todos os pesos antes/depois também aparece no teste de sessão da etapa 3.1.                                             |
+| `test_exploration_schedule_and_valid_actions()`                      | Confirma exploração, ações válidas e decaimento de epsilon até o piso.                                                                                                                                                              |
+| `test_checkpoint_restores_weights_optimizer_and_counters()`          | Exercita salvar/carregar após uma atualização; confere pesos, ação e contadores restaurados, além de replay vazio. A restauração de Adam é feita por `load`; este teste não compara cada tensor interno do otimizador isoladamente. |
+| `test_invalid_config_rejected()`                                     | Confirma rejeição de exemplos de configuração inválida antes de treinar.                                                                                                                                                            |
+
+Os métodos sem prefixo de classe nas últimas linhas também são de `AgentTests`.
+
+### 2.1.4 Arquivos de configuração criados/alterados
+
+- Criado [`ai/requirements.txt`](../ai/requirements.txt): declara `torch` e
+  `websockets`, usados para calcular a rede e transportar as mensagens. Não tem
+  funções e não é um lockfile completo.
+- Alterado [`.gitignore`](../.gitignore): ignora `ai/runs/` e `ai/checkpoints/`.
+  Não tem funções; evita versionar pesos e resultados locais como se fossem código-fonte.
+
+### 2.1.5 Arquivos existentes reutilizados, sem alteração
+
+Estes arquivos **não foram criados nesta task**, mas são a base dos novos módulos:
+
+| Arquivo                                   | Funções/estrutura e por que são reutilizadas                                                                                                                                                                                                       |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`ai/model.py`](../ai/model.py)           | `TankBrain.__init__()` monta as camadas 6→32→32→6 e ReLU. `TankBrain.forward(observation)` transforma sensores em seis valores Q; não escolhe ação e não ajusta pesos sozinho. O agente cria duas instâncias desse mesmo modelo, principal e alvo. |
+| [`ai/experience.py`](../ai/experience.py) | `Experience` é a dataclass com estado, ação, recompensa, próximo estado, destruição e corte. Não há funções declaradas manualmente; o construtor é gerado. A sessão a preenche, o replay a armazena e `learn` a consome.                           |
+
 ## 2.2 Execução e persistência
 
 **Criados:** `ai/session.py`, `ai/runner.py`, `ai/train.py`, `ai/test_session.py`.
@@ -145,6 +391,67 @@ resultado terminal entra antes do reset e mensagens inválidas não entram na me
 Treino real no Chrome: três episódios de quatro passos, 12 transições, nove updates,
 checkpoint gravado. Episódios tão curtos só verificam a integração; todos tiveram retorno 0.
 
+### 2.2.1 Arquivo criado: coordenação de uma sessão
+
+[`ai/session.py`](../ai/session.py) liga resultados do jogo ao agente sem depender
+do WebSocket. Isso permite testar o aprendizado enviando dicionários diretamente.
+Todos os métodos de `TrainingSession` abaixo são novos:
+
+| Método/propriedade                                      | Entrada → saída e motivo                                                                                                                                                                                                                                        |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `__init__(agent, mode, episodes, policy, seed, record)` | Recebe agente, modo, limites e callback de registro. Valida opções e inicia sequência, ação pendente, acumuladores e contadores. Mantém cada execução isolada.                                                                                                  |
+| `active_policy`                                         | Propriedade que devolve `epsilon-greedy`, `random` ou `greedy`. No modo `compare`, muda de aleatória para gulosa depois de N episódios; centraliza a política para seleção e métricas concordarem.                                                              |
+| `handle(message)`                                       | Recebe mensagem do jogo → devolve comando `action`, `reset` ou `stop`. Valida conteúdo/ordem, junta resultado com estado/ação pendentes, cria `Experience` e chama `learn` **só em treino**. Ao terminar episódio, registra métricas antes de resetar ou parar. |
+| `summary()`                                             | Devolve resumo dos episódios completos por política: vitórias, derrotas, cortes, taxa de vitória e médias. Inclui updates totais e da execução atual; não conta um episódio interrompido como se estivesse completo.                                            |
+
+O campo `pending` guarda **a observação em que a ação foi escolhida e a ação
+enviada**. A observação seguinte só chega depois da simulação. Sem essa espera,
+seria possível treinar associando uma recompensa à decisão errada.
+
+O callback padrão de `record`, quando nenhum é fornecido, é uma lambda que não
+faz nada. Não é uma segunda rotina de persistência: permite usar a sessão em testes.
+
+### 2.2.2 Arquivo criado: execução, transporte e arquivos de saída
+
+[`ai/runner.py`](../ai/runner.py) concentra a infraestrutura compartilhada pelos
+três comandos Python. Todas as funções abaixo são novas:
+
+| Função                                     | Quem chama e por que existe                                                                                                                                                                                                                                                           |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `parser(mode)`                             | Chamada por `main`. Devolve o parser dos argumentos: episódios, porta, seed, diretório, checkpoint, política, lote, warmup e timeouts. Evita opções diferentes para treino e avaliação sem necessidade.                                                                               |
+| `async run(mode, args)`                    | Executada por `asyncio.run` em `main`. Valida argumentos, cria/carrega agente, exige diretório novo, monta sessão, abre servidor local, aguarda conclusão e devolve resumo. No bloco `finally`, salva checkpoint de treino e resumo mesmo em encerramentos que passem por esse bloco. |
+| `record(row)` dentro de `run`              | A sessão chama ao concluir episódio. Acrescenta uma linha JSON em `episodes.jsonl`, imprime progresso e salva checkpoint a cada cinco episódios no modo treino. Mantém o cálculo das métricas separado de sua gravação.                                                               |
+| `async handle(connection)` dentro de `run` | A biblioteca WebSocket chama para cada conexão. Aceita somente um cliente por execução; recebe JSON com timeout, chama `session.handle` e envia o comando de volta. Em falha registra erro, encerra a conexão e sinaliza o fim, sem inventar transições.                              |
+| `main(mode)`                               | Chamada por `train.py`, `evaluate.py` ou `server.py`. Lê argumentos, inicia o loop assíncrono e trata interrupção/erro com mensagens em inglês. Mantém a lógica de terminal fora da sessão e do agente.                                                                               |
+
+`record` e `handle` são funções locais de `run`, não métodos de `TrainingSession`.
+Elas acessam a sessão, o agente e os caminhos preparados para aquela execução.
+Uma terminação forçada do processo/sistema não garante execução de `finally`;
+o checkpoint periódico reduz a perda, mas não elimina esse limite.
+
+### 2.2.3 Arquivos de entrada: treino novo e servidor alterado
+
+| Arquivo                           | Situação | Funções locais e motivo                                                                                                                                                                       |
+| --------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`ai/train.py`](../ai/train.py)   | Criado   | Nenhuma função declarada. Importa `runner.main` e chama `main('train')` no bloco `if __name__ == '__main__'`. Dá um comando explícito que habilita exploração, replay e atualização de pesos. |
+| [`ai/server.py`](../ai/server.py) | Alterado | Nenhuma função declarada na versão atual. Chama `main('infer')`. Preserva a entrada que já era usada para observar ações sem ativar aprendizado por engano.                                   |
+
+Os arquivos são pequenos intencionalmente: a diferença está no modo passado ao
+mesmo runner, não em três servidores quase iguais que precisariam ser mantidos juntos.
+
+### 2.2.4 Arquivo criado: testes da sessão
+
+[`ai/test_session.py`](../ai/test_session.py): todos os métodos são novos e pertencem
+a `SessionTests`. Reutiliza também o auxiliar `message` de `test_protocol.py`.
+
+| Método                                                      | O que verifica e por que existe                                                                                                                                                              |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent()`                                                   | Cria agente com lote/warmup 1 para observar uma atualização logo na primeira transição.                                                                                                      |
+| `test_records_correct_transition_and_never_crosses_reset()` | Confirma ação/recompensa corretas na experiência, atualização no término, reset sem experiência artificial e `stop` ao alcançar o limite.                                                    |
+| `test_compare_runs_random_then_greedy_without_learning()`   | Confirma ordem das políticas e preservação de pesos, replay, epsilon/decisões e updates durante avaliação. Sustenta também a etapa 3.1.                                                      |
+| `test_bad_transport_message_does_not_create_experience()`   | Mensagem com identificador incorreto não entra na memória nem nas métricas de episódio. Evita aprender com corrupção de transporte.                                                          |
+| `test_only_finite_completed_episodes_are_reported()`        | Confirma que episódio ainda em andamento não aparece nos agregados e não marca a execução como concluída. Não é um teste genérico de todos os valores NaN; essa validação está no protocolo. |
+
 ## 3.1 Avaliação
 
 **Criado:** `ai/evaluate.py`.
@@ -162,6 +469,28 @@ cada. Ambas tiveram retorno 0 (teste funcional curto), `updates_during_run = 0` 
 checkpoint preservado. Testes Python também comparam parâmetros antes/depois da avaliação.
 O registro da verificação final e comandos estão na etapa 3.2.
 
+### 3.1.1 Arquivo criado: comando de avaliação
+
+[`ai/evaluate.py`](../ai/evaluate.py) **não declara funções próprias**. Importa
+`runner.main` e chama `main('evaluate')` na execução direta. Existe para avaliar
+um modelo sem depender de lembrar de desabilitar o aprendizado manualmente.
+
+### 3.1.2 Arquivos compartilhados e funções usadas na avaliação
+
+Não foi criada outra implementação de rede ou sessão para esta etapa. As opções
+de avaliação foram entregues junto do runner/sessão da etapa 2.2:
+
+| Arquivo compartilhado                         | Funções e responsabilidade nesta etapa                                                                                                                                                                                                      |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`ai/runner.py`](../ai/runner.py)             | `parser` oferece `--policy`; `run` exige checkpoint para avaliar política gulosa/comparação e só salva pesos em modo treino; `record` grava episódios das duas políticas; `handle` usa o mesmo transporte; `main` inicia o modo solicitado. |
+| [`ai/session.py`](../ai/session.py)           | `active_policy` alterna os dois grupos; `handle` escolhe aleatório ou `select_action(..., explore=False)`, sem replay/`learn`; `summary` separa os indicadores por política para permitir comparação.                                       |
+| [`ai/test_session.py`](../ai/test_session.py) | `test_compare_runs_random_then_greedy_without_learning` verifica que avaliar não modifica os pesos nem o estado de exploração/memória do agente.                                                                                            |
+| [`ai/server.py`](../ai/server.py)             | Reutiliza `main('infer')` como caminho para observar uma rede, inclusive não treinada. Não substitui o comando de avaliação com checkpoint exigido.                                                                                         |
+
+Assim a diferença entre treino e avaliação fica explícita no fluxo de execução,
+e não apenas em um `torch.no_grad()` solto. `no_grad` por si só não escolhe modo,
+não registra métricas e não impede outra parte do programa de chamar `learn`.
+
 ## 3.2 Validação e operação
 
 **Criado:** `ai/browser_smoke.mjs` (navegador headless isolado, sem pacote npm adicional).
@@ -169,7 +498,60 @@ O registro da verificação final e comandos estão na etapa 3.2.
 `frontend/game/src/game/scenes/TrainingScene.ts` (identifica cenário e limite em `info`)
 e este roteiro.
 
-### 3.2.1 Fluxo completo para leitura do código
+### 3.2.1 Arquivo criado: verificação integrada no navegador
+
+[`ai/browser_smoke.mjs`](../ai/browser_smoke.mjs) abre Chrome/Chromium isolado e
+verifica a comunicação real com Vite e Python **já iniciados**. Não cria dados
+falsos de treino, não substitui a física e não é um treinador alternativo.
+
+| Função/callback novo                            | O que faz e por que existe                                                                                                                                                                      |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `delay(ms)`                                     | Devolve uma Promise resolvida após o intervalo. Permite aguardar a inicialização e consultar progresso sem bloquear o loop de eventos do Node.                                                  |
+| `command(method, params={})`                    | Envia comando pelo protocolo de depuração do Chrome e devolve Promise da resposta. Correlaciona identificadores e aplica timeout de 10 s para a automação não ficar presa a um comando perdido. |
+| Callback `browser.on('error', ...)`             | Guarda falha ao iniciar o processo para que o laço de espera reporte o erro real, em vez de aguardar um navegador que não abriu.                                                                |
+| Callback `socket.onmessage`                     | Resolve/rejeita comandos pendentes e acumula exceções do JavaScript do jogo. Permite reprovar o smoke mesmo que parte das mensagens continue circulando após um erro.                           |
+| Construtor da subclasse de `WebSocket` injetada | Dentro da página, identifica a conexão da IA na porta 8765 e registra suas mensagens recebidas. Instrumenta o teste sem alterar os arquivos de produção.                                        |
+| `send(data)` da subclasse injetada              | Registra mensagens enviadas pela conexão da IA e delega ao `send` original. Permite conferir sensores, resets e sequência sem impedir o tráfego real.                                           |
+| Callback `message` injetado                     | Acrescenta as respostas Python ao registro do smoke. Permite detectar `stop` e conferir que a execução realmente concluiu.                                                                      |
+
+O restante é um **script no nível superior do módulo**, não uma função `runSmoke`
+declarada: cria perfil temporário, inicia navegador, conecta a depuração, injeta
+instrumentação e navega para a URL. Depois aguarda `stop`, exige sensores finitos,
+reset sem recompensa e `requestId` sequencial, e imprime resultado JSON. O bloco
+`finally` fecha conexão de IA/depuração e encerra o processo de navegador que criou.
+Os callbacks de Promise e de filtros (`some`, `every`, `filter`) são auxiliares
+locais dessa verificação, não novas APIs do sistema de IA.
+
+### 3.2.2 Arquivo alterado: testes do modelo
+
+[`ai/test_model.py`](../ai/test_model.py) deixou de ser um script que imprimia
+inferência aleatória ao importar e passou a declarar a classe `ModelTests`.
+
+| Método novo                                                 | Por que existe                                                                                                                                                                           |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test_six_sensors_produce_six_finite_action_values()`       | Confirma seis saídas finitas para seis entradas, índice de ação válido e 1478 parâmetros treináveis. Detecta mudanças acidentais na arquitetura do contrato atual.                       |
+| `test_output_is_linear_and_can_represent_negative_values()` | Zera parâmetros e fixa bias de saída negativo para verificar que o resultado continua negativo. Evita colocar ReLU na saída por engano e impedir a representação de valores Q negativos. |
+
+`unittest.main()` apenas inicia os testes quando o arquivo é executado diretamente;
+é da biblioteca. Os testes usam `TankBrain` existente, sem mudar sua arquitetura.
+
+### 3.2.3 Arquivo alterado: identificação do ambiente nos resultados
+
+[`frontend/game/src/game/scenes/TrainingScene.ts`](../frontend/game/src/game/scenes/TrainingScene.ts)
+recebeu nesta etapa um complemento em `makeResult()`, criado na etapa 1.2:
+os campos `info.scenario = 'static-blue-red-v1'` e `info.maxSteps` identificam
+o cenário e o limite usados. **Nenhuma função adicional foi criada nessa revisão.**
+
+Isso existe para o `record` do runner guardar a configuração junto das métricas
+do episódio. Sem essa informação, duas execuções com duração diferente poderiam
+parecer comparáveis. `info` é diagnóstico; a recompensa vem de `reward` e o término
+das flags, não desses dois campos.
+
+Este documento também foi atualizado com comandos, evidências e limitações.
+Os demais arquivos de teste detalhados nas etapas anteriores foram executados
+novamente no fechamento da implementação; isso não os torna arquivos criados na 3.2.
+
+### 3.2.4 Fluxo completo para leitura do código
 
 1. `TrainingScene.create` monta arena, grupos, tanques e colisores; ao fim do CREATE conecta.
 2. `sendResult('reset', ...)` envia observação limpa e fica pausada.
@@ -182,7 +564,7 @@ e este roteiro.
 8. Se terminou: registra métricas, responde `reset` ou `stop`. Caso contrário, próxima ação.
 9. `resetEpisode` destrói tiros/tanques e recria munição/posições, mantendo mapa, colliders e socket.
 
-### 3.2.2 Preparar ambiente e executar
+### 3.2.5 Preparar ambiente e executar
 
 Todos os comandos abaixo partem da raiz do repositório. Python 3.12 e Node 22+.
 Use a `.venv` do projeto. Para instalar em um ambiente novo:
@@ -249,7 +631,7 @@ Para apenas observar a rede sem aprendizado:
 
 Sem checkpoint, `server.py` usa pesos iniciais não treinados. Não é uma IA pronta.
 
-### 3.2.3 Testes e reprodução do smoke
+### 3.2.6 Testes e reprodução do smoke
 
 ```bash
 .venv/bin/python -m unittest discover -s ai -p 'test_*.py' -v
@@ -275,7 +657,7 @@ não uma recomendação para navegar normalmente. O smoke usa perfil temporário
 intercepta só mensagens da IA e encerra seu próprio navegador. Aguarda `stop` por até 60 s;
 foi feito para execuções curtas, não para acompanhar os 100 episódios padrão.
 
-### 3.2.4 Evidências obtidas em 18/12/2026
+### 3.2.7 Evidências obtidas em 18/12/2026
 
 | Verificação                                          | Resultado                                                                             | Interpretação                                                               |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
@@ -295,7 +677,7 @@ Os artefatos de verificação ficam em `ai/runs/verification-*-20261218`, ignora
 Eles não são entregues como um modelo treinado de produção. Loss menor não basta:
 acompanhar principalmente retorno/vitórias contra a referência aleatória em corridas maiores.
 
-### 3.2.5 Limitações e próximos experimentos (não pendências de infraestrutura)
+### 3.2.8 Limitações e próximos experimentos (não pendências de infraestrutura)
 
 - Não foi feito treino longo nem demonstrada superioridade sobre política aleatória.
 - Alvo parado e spawn azul/vermelho fixo: memorizar esse duelo não é generalizar para
@@ -333,5 +715,8 @@ sem alteração nesta task. O detalhamento por etapa acima explica cada arquivo 
 - `b9455d5`: etapas 1.2/1.3 — episódios, recompensa, reset e protocolo.
 - `ea3aacb`: etapa 2.1 — replay, DQN, checkpoints e testes.
 - `3efd697`: etapas 2.2/3.1 — execução limitada, métricas e avaliação.
-- A etapa 3.2 é entregue no commit deste registro, com smoke reproduzível, teste do modelo
-  e evidências. Os artefatos de execução permanecem locais e ignorados.
+- `3125fe6`: etapa 3.2 — smoke reproduzível, teste do modelo e evidências.
+  Os artefatos de execução permanecem locais e ignorados.
+- Revisão documental posterior: detalhamento por etapa, arquivo e função, com
+  distinção entre símbolos novos, alterados e reutilizados. Não modifica o código
+  nem representa uma nova execução dos experimentos registrados acima.
