@@ -21,6 +21,10 @@ parado não aprova essa entrega. A nova arquitetura é versionada separadamente:
 `combat-v1`, **36 → 64 → 64 → 6**. Os checkpoints antigos continuam válidos apenas
 para o cenário antigo. Esta seção será atualizada com evidências, não com previsões.
 
+**Revisão posterior da etapa 5:** a versão em desenvolvimento agora é `combat-v2`,
+com a mesma arquitetura, mas sensores de rota corrigidos (seção 5.7). As tabelas
+anteriores de `combat-v1` são histórico das tentativas, não a versão a publicar.
+
 ## Panorama do treinamento inicial — leia primeiro
 
 - **Entregue:** treino e avaliação do duelo azul/vermelho, alvo parado e posições
@@ -1441,3 +1445,38 @@ final do treino de quatro participantes; será substituída e identificada na en
 O primeiro bloco completo está no commit `36f5d2c`; os artefatos locais de treino
 continuam preservados em `ai/runs/`. O arquivo público candidato ainda não deve
 ser confundido com um checkpoint que venceu a avaliação final de quatro tanques.
+
+### 5.7 Correção da representação de navegação — combat-v2
+
+**Problema medido:** snapshot intermediário de quatro participantes (279.354
+updates acumulados) venceu 8/50 contra três programados, contra 7/50 antes da
+adaptação. Não há melhora convincente nessa amostra. O treino v1 foi encerrado
+intencionalmente em 587 episódios completos, não 1.500: 97 vitórias, 490 derrotas,
+113.353 novos updates, 772,9 s. Checkpoint/métricas foram preservados. O resumo
+marca `complete=false` e registra fechamento do socket durante SIGINT; esse erro
+de encerramento é consequência da interrupção planejada, não uma corrida aprovada.
+
+**Hipótese de correção:** v1 informava próximo ponto por `dx/largura`,
+`dy/altura`. Para uma célula à frente, isso pode ser apenas ~0,067, e a MLP ainda
+precisa combinar esses números com orientação absoluta para descobrir se gira
+para a direita ou esquerda. v2 informa `sin(ângulo_rota - ângulo_canhão)` e
+`cos(ângulo_rota - ângulo_canhão)`, análogos ao sensor de mira já utilizado.
+É engenharia de sensores, não uma regra que escolhe a ação no controlador final.
+Mantém 36 entradas e 6.918 parâmetros, mas exige pesos novos e schema novo.
+
+| Arquivo                                     | Situação nesta revisão | Funções/símbolos e por que mudaram                                                                                                                                                                                                             |
+| ------------------------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `frontend/game/src/game/ai/combat.ts`       | Alterado               | `COMBAT_SCHEMA` vira `combat-v2`; `COMBAT_FEATURES` troca apenas os índices 14/15 para `routeSin`/`routeCos`. `observeCombat` calcula o ângulo relativo da rota; `demonstrationAction` lê esse ângulo diretamente, preservando sua estratégia. |
+| `frontend/game/src/game/ai/combat.test.ts`  | Alterado               | Novo teste confere rota alinhada e giro de 90°, para não confundir seno/cosseno ou sinal de rotação.                                                                                                                                           |
+| `ai/agent.py`                               | Alterado               | `DQNConfig.combat_schema` é persistido e validado. Default v1 permite carregar checkpoints v1 antigos honestamente, sem reinterpretá-los como v2.                                                                                              |
+| `ai/session.py`                             | Alterado               | Validação exige schema do checkpoint, em vez de aceitar todo vetor de tamanho 36 como se tivesse a mesma semântica.                                                                                                                            |
+| `ai/runner.py` / `ai/run_experiment.py`     | Alterados              | CLI recebe schema explicitamente; corridas novas `--full` usam v2. Retomar um checkpoint v1 contra a cena v2 é rejeitado, não convertido.                                                                                                      |
+| `ai/export_model.py`                        | Alterado               | Lista de sensores/artefato e destino passam a `combat-v2.json`; exportador rejeita arquitetura antiga ou schema v1 mesmo com 36 entradas.                                                                                                      |
+| `frontend/game/src/game/ai/NeuralPolicy.ts` | Alterado               | Loader passa a exigir/carregar o artefato v2; sem fallback para o candidato v1.                                                                                                                                                                |
+| `ai/test_combat.py`                         | Alterado               | Dados de teste atualizados para v2; novo teste rejeita pesos v1 na sessão/exportação v2.                                                                                                                                                       |
+
+**Nova corrida:** `full-v2-four-20261218`, a partir de pesos novos, quatro tanques,
+adversários mistos, seed do cenário 73 e da rede 7, 25 mil decisões demonstradas,
+peso de imitação 4, learning rate 0,0005, decaimento epsilon 25 mil, limite de
+1.200 episódios/2.400 s. Esta é uma hipótese em teste; não se atribui ganho antes
+da avaliação congelada. O artefato público v1 intermediário é arquivado nos runs.

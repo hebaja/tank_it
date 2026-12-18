@@ -72,7 +72,7 @@ export class NeuralPolicy {
 let cached: Promise<NeuralPolicy> | undefined;
 export function loadCombatPolicy(): Promise<NeuralPolicy> {
     if (!cached)
-        cached = fetch(new URL('models/combat-v1.json', document.baseURI))
+        cached = fetch(new URL('models/combat-v2.json', document.baseURI))
             .then(async (response) => {
                 if (!response.ok)
                     throw new Error(
@@ -80,14 +80,31 @@ export function loadCombatPolicy(): Promise<NeuralPolicy> {
                     );
                 const artifact = await response.json();
                 const policy = new NeuralPolicy(artifact);
-                for (const test of artifact.parityCases ?? []) {
+                if (
+                    !Array.isArray(artifact.parityCases) ||
+                    artifact.parityCases.length < 3
+                )
+                    throw new Error(
+                        'Combat policy is missing parity verification cases',
+                    );
+                for (const test of artifact.parityCases) {
+                    if (
+                        !Array.isArray(test.values) ||
+                        test.values.length !== 6 ||
+                        !test.values.every(Number.isFinite)
+                    )
+                        throw new Error(
+                            'Combat policy has invalid parity values',
+                        );
                     const values = policy.values(test.observation);
                     if (
                         values.some(
                             (value, i) =>
                                 Math.abs(value - test.values[i]) >
                                 1e-4 * Math.max(1, Math.abs(value)),
-                        )
+                        ) ||
+                        values.indexOf(Math.max(...values)) !==
+                            test.values.indexOf(Math.max(...test.values))
                     )
                         throw new Error(
                             'Combat policy failed PyTorch parity verification',

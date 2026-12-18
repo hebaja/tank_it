@@ -18,6 +18,7 @@ from replay_buffer import ReplayBuffer
 class DQNConfig:
     observation_size: int = 6
     hidden_size: int = 32
+    combat_schema: str = 'combat-v1'
     demonstration_steps: int = 0
     imitation_weight: float = 0.0
     gamma: float = 0.99
@@ -34,6 +35,8 @@ class DQNConfig:
     def __post_init__(self):
         if self.observation_size not in (6, 36) or self.hidden_size not in (32, 64):
             raise ValueError("Unsupported observation or hidden layer size")
+        if self.combat_schema not in ('combat-v1','combat-v2'):
+            raise ValueError('Unsupported combat schema')
         if type(self.demonstration_steps) is not int or self.demonstration_steps < 0 or not math.isfinite(self.imitation_weight) or self.imitation_weight < 0:
             raise ValueError("Invalid demonstration configuration")
         for name in ('batch_size', 'replay_capacity', 'learning_starts', 'target_update_every', 'epsilon_decay_steps'):

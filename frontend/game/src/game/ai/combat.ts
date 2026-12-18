@@ -1,5 +1,5 @@
-// combat-v1 is deliberately distinct from the six-input stationary-target model.
-export const COMBAT_SCHEMA = 'combat-v1';
+// v2 expresses navigation in the tank frame; v1 weights are not compatible.
+export const COMBAT_SCHEMA = 'combat-v2';
 export const COMBAT_FEATURES = [
     'headingSin',
     'headingCos',
@@ -15,8 +15,8 @@ export const COMBAT_FEATURES = [
     'ammo',
     'slow',
     'enemyDistance',
-    'waypointDx',
-    'waypointDy',
+    'routeSin',
+    'routeCos',
     'lineOfSight',
     'front',
     'frontLeft',
@@ -206,6 +206,7 @@ export function observeCombat(world: CombatWorld, id: string): number[] {
         tank.y > world.height - margin;
     const center = { x: world.width / 2, y: world.height / 2 };
     const route = waypoint(world, tank, unsafe ? center : enemy);
+    const routeAngle = Math.atan2(route.y - tank.y, route.x - tank.x) - heading;
     const rays = [
         0,
         -Math.PI / 4,
@@ -243,8 +244,8 @@ export function observeCombat(world: CombatWorld, id: string): number[] {
         tank.ammo,
         +tank.slow,
         distance(tank, enemy) / Math.hypot(world.width, world.height),
-        (route.x - tank.x) / world.width,
-        (route.y - tank.y) / world.height,
+        Math.sin(routeAngle),
+        Math.cos(routeAngle),
         +lineOfSight(world, tank, enemy),
         ...rays.map((r) => r.distance),
         bullet ? (bullet.x - tank.x) / world.width : 0,
@@ -277,7 +278,7 @@ export function observeCombat(world: CombatWorld, id: string): number[] {
 export function demonstrationAction(s: readonly number[]): CombatAction {
     const heading = Math.atan2(s[0], s[1]);
     const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-    const route = wrap(Math.atan2(s[15], s[14]) - heading);
+    const route = Math.atan2(s[14], s[15]);
     const aim = Math.atan2(s[8], s[9]);
     const rx = s[23] * 960,
         ry = s[24] * 960,

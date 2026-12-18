@@ -14,7 +14,7 @@ from export_model import export_policy
 def combat_message(**kwargs):
     data = message(**kwargs)
     data['result']['observation'] = [0.] * 36
-    data['result']['info'] = {'schema': 'combat-v1', 'teacherAction': 4}
+    data['result']['info'] = {'schema': 'combat-v2', 'teacherAction': 4}
     return data
 
 
@@ -37,7 +37,7 @@ class CombatTests(unittest.TestCase):
             for expected, actual in zip(case['values'],values):
                 self.assertAlmostEqual(expected, actual, places=5)
     def agent(self, **kwargs):
-        return DQNAgent(DQNConfig(observation_size=36, hidden_size=64,
+        return DQNAgent(DQNConfig(observation_size=36, hidden_size=64, combat_schema='combat-v2',
                                   batch_size=2, learning_starts=2, **kwargs))
 
     def test_architecture_and_checkpoint_are_explicitly_versioned(self):
@@ -80,6 +80,14 @@ class CombatTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             session.handle(data)
         self.assertEqual(len(session.agent.memory), 0)
+
+    def test_v1_weights_are_not_silently_released_or_used_with_v2_observations(self):
+        old=DQNAgent(DQNConfig(observation_size=36,hidden_size=64))
+        with self.assertRaisesRegex(ValueError,'schema'):
+            TrainingSession(old).handle(combat_message())
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError,'combat-v2'):
+                export_policy(old,Path(directory)/'wrong.json')
 
     def test_full_match_outcome_does_not_infer_victory_from_a_positive_shaped_reward(self):
         session = TrainingSession(self.agent(), mode='evaluate', episodes=1)

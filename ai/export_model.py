@@ -17,7 +17,7 @@ FEATURES = [
     'headingSin', 'headingCos', 'enemyDx', 'enemyDy',
     'enemyHeadingSin', 'enemyHeadingCos', 'enemyVx', 'enemyVy',
     'aimSin', 'aimCos', 'canFire', 'ammo', 'slow', 'enemyDistance',
-    'waypointDx', 'waypointDy', 'lineOfSight',
+    'routeSin', 'routeCos', 'lineOfSight',
     'front', 'frontLeft', 'frontRight', 'left', 'right', 'rear',
     'bulletDx', 'bulletDy', 'bulletVx', 'bulletVy',
     'oilDx', 'oilDy', 'safeDx', 'safeDy', 'unsafe',
@@ -26,8 +26,8 @@ FEATURES = [
 
 
 def export_policy(agent, destination, source_checkpoint=None):
-    if agent.config.observation_size != len(FEATURES) or agent.config.hidden_size != 64:
-        raise ValueError('Only the combat-v1 architecture can be released to the full game')
+    if agent.config.observation_size != len(FEATURES) or agent.config.hidden_size != 64 or agent.config.combat_schema != 'combat-v2':
+        raise ValueError('Only the combat-v2 architecture can be released to the full game')
     samples = [[0.] * 36, [0.25] * 36, [i / 18 - 1 for i in range(36)]]
     generator=random.Random(2026)
     samples += [[generator.uniform(-1,1) for _ in range(36)] for _ in range(29)]
@@ -35,7 +35,7 @@ def export_policy(agent, destination, source_checkpoint=None):
         parity = [{'observation': sample, 'values': agent.policy(torch.tensor(sample)).tolist()}
                   for sample in samples]
     payload = {
-        'schema': 'combat-v1', 'formatVersion': 1,
+        'schema': 'combat-v2', 'formatVersion': 1,
         'architecture': [36, 64, 64, 6], 'features': FEATURES,
         'actionDurationMs': 50, 'turnDegrees': 6,
         'training': {'updates': agent.updates, 'decisions': agent.decisions,
@@ -65,7 +65,7 @@ def export_policy(agent, destination, source_checkpoint=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--checkpoint', required=True)
-    parser.add_argument('--output', default='frontend/game/public/models/combat-v1.json')
+    parser.add_argument('--output', default='frontend/game/public/models/combat-v2.json')
     args = parser.parse_args()
     export_policy(DQNAgent.load(args.checkpoint), args.output, args.checkpoint)
     print(f'Combat policy exported to {args.output}')

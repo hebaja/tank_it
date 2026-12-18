@@ -41,7 +41,7 @@ class TrainingSession:
         result = GameResult.parse(message)
         if len(result.observation) != self.agent.config.observation_size:
             raise ValueError("Observation does not match the checkpoint architecture")
-        if len(result.observation) == 36 and result.info.get('schema') != 'combat-v1':
+        if len(result.observation) == 36 and result.info.get('schema') != self.agent.config.combat_schema:
             raise ValueError("Unsupported combat observation schema")
         teacher = result.info.get('teacherAction')
         if teacher is not None and (type(teacher) is not int or not 0 <= teacher <= 5):

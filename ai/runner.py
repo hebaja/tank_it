@@ -21,6 +21,7 @@ def parser(mode):
     result = argparse.ArgumentParser(description=f'Tank It local AI {mode}')
     result.add_argument('--episodes', type=int, default=100 if mode == 'train' else 20)
     result.add_argument('--port', type=int, default=8765)
+    result.add_argument('--combat-schema',choices=['combat-v1','combat-v2'],default='combat-v1')
     result.add_argument('--seed', type=int, default=42)
     result.add_argument('--run-dir', type=Path)
     result.add_argument('--checkpoint', type=Path, help='Load trusted weights and optimizer state')
@@ -53,7 +54,7 @@ async def run(mode, args):
     agent = DQNAgent.load(args.checkpoint) if args.checkpoint else DQNAgent(DQNConfig(
         seed=args.seed, batch_size=args.batch_size, learning_starts=args.learning_starts,
         learning_rate=args.learning_rate, epsilon_decay_steps=args.epsilon_decay_steps,
-        observation_size=args.observation_size, hidden_size=args.hidden_size,
+        observation_size=args.observation_size, hidden_size=args.hidden_size, combat_schema=args.combat_schema,
         demonstration_steps=args.demonstration_steps, imitation_weight=args.imitation_weight))
     directory = args.run_dir or Path('ai/runs') / (datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + uuid4().hex[:8])
     directory.mkdir(parents=True, exist_ok=False)

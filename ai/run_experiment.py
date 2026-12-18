@@ -67,7 +67,7 @@ async def run(args):
     if args.checkpoint:
         arguments += ['--checkpoint', args.checkpoint]
     if args.full:
-        arguments += ['--observation-size','36','--hidden-size','64',
+        arguments += ['--observation-size','36','--hidden-size','64','--combat-schema','combat-v2',
                       '--demonstration-steps',str(args.demonstration_steps),
                       '--imitation-weight',str(args.imitation_weight)]
     server = await asyncio.create_subprocess_exec(

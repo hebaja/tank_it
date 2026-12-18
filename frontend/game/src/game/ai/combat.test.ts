@@ -38,7 +38,18 @@ function world(): CombatWorld {
     };
 }
 
-describe('combat-v1 sensors and demonstrator', () => {
+describe('combat-v2 sensors and demonstrator', () => {
+    it('represents the route directly relative to the cannon, not tiny world deltas', () => {
+        const state = world();
+        const aligned = observeCombat(state, 'blue');
+        expect(aligned[14]).toBeCloseTo(0);
+        expect(aligned[15]).toBeCloseTo(1);
+        state.tanks[0].angle = 90;
+        const turned = observeCombat(state, 'blue');
+        expect(turned[14]).toBeCloseTo(-1);
+        expect(turned[15]).toBeCloseTo(0);
+        expect(demonstrationAction(turned)).toBe(3);
+    });
     it('has a fixed finite normalized schema and points at the real target', () => {
         const observation = observeCombat(world(), 'blue');
         expect(observation).toHaveLength(COMBAT_FEATURES.length);
