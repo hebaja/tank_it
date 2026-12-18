@@ -2,6 +2,26 @@
 
 Atualizado em: 18/12/2026.
 
+## Resultado atual — jogo completo
+
+**Entregue e validada para partidas completas como IA básica**, no mapa atual,
+com 2–4 participantes. Não é uma promessa de adversário imbatível ou anticheat.
+
+- Arena real: paredes destrutíveis/duras, barris, óleo, tiros, munição e fechamento.
+- Rede `combat-v2`: **36 → 64 → 64 → 6**, treinada com DQN, demonstrações e
+  imitação balanceada; navegação recebe um waypoint calculado no mapa.
+- Inferência **no navegador**, sem Python para jogar. No lobby, adicione AI a uma
+  cor livre antes de Start Game; seu tanque continua no teclado.
+- Teste separado de quatro tanques: **22/100 vitórias contra três programados**,
+  contra **3/100** da referência aleatória. Em tempo real: **3/10**. São amostras,
+  não desempenho garantido contra humanos ou em outros mapas.
+- CI aprovada e **dois rounds online completos** com os pesos finais, transferência
+  dos bots e persistência, depois de corrigir o encerramento de um humano órfão.
+
+**Para estudar:** comece em **5.10**; os arquivos/funções e seus motivos estão nas
+etapas correspondentes. **5.16** reúne uso, verificação e limites finais. O
+[relatório JSON](AI_COMBAT_V2_EVALUATION.json) guarda hashes e resultados verificáveis.
+
 ## Objetivo e limites
 
 **Escopo inicial (etapas 1–4):** completar o treino local DQN em PyTorch sobre o Phaser real, sem depender do
@@ -14,18 +34,18 @@ Este arquivo registra o que mudou, onde e por quê, no estilo do roteiro do radi
 Cada entrega relevante inclui código, testes, atualização deste registro e commit.
 Mensagens de erro e logs de execução são em inglês; explicações são em português.
 
-**Escopo ampliado por solicitação de 18/12 (etapa 5, em andamento):** levar a rede
+**Escopo ampliado por solicitação de 18/12 (etapa 5, concluída):** levar a rede
 ao mapa completo e à partida normal, com 2–4 tanques, obstáculos destrutíveis e
 indestrutíveis, barris, óleo, projéteis e fechamento da arena. O sucesso contra alvo
 parado não aprova essa entrega. A nova arquitetura é versionada separadamente:
-`combat-v1`, **36 → 64 → 64 → 6**. Os checkpoints antigos continuam válidos apenas
-para o cenário antigo. Esta seção será atualizada com evidências, não com previsões.
+**36 → 64 → 64 → 6**. Os checkpoints antigos continuam válidos apenas
+para seu schema/cenário original, não são convertidos silenciosamente.
 
-**Revisão posterior da etapa 5:** a versão em desenvolvimento agora é `combat-v2`,
+**Versão entregue da etapa 5:** `combat-v2`,
 com a mesma arquitetura, mas sensores de rota corrigidos (seção 5.7). As tabelas
-anteriores de `combat-v1` são histórico das tentativas, não a versão a publicar.
+anteriores de `combat-v1` são histórico das tentativas, não o modelo publicado.
 
-## Panorama do treinamento inicial — leia primeiro
+## Panorama do treinamento inicial — histórico das etapas 1–4
 
 - **Entregue:** treino e avaliação do duelo azul/vermelho, alvo parado e posições
   fixas, com variação da orientação inicial. Não é ainda a IA do jogo completo.
@@ -45,25 +65,27 @@ Cada etapa abaixo identifica seus arquivos e os símbolos que implementam a entr
 modificado; **reutilizado** já existia e não foi alterado. Um arquivo alterado pode
 conter métodos novos. Métodos de classe também são funções, mas pertencem a um objeto.
 
-Os nomes correspondem à versão atual do código, não a funções intermediárias que
-foram removidas. Callbacks sem nome são identificados pelo evento que atendem.
+Callbacks sem nome são identificados pelo evento que atendem. A seção 5 preserva
+cronologicamente as tentativas, inclusive versões rejeitadas: trechos “em andamento”
+descrevem aquele momento do trabalho. O resultado atual é o panorama acima/5.16;
+não confunda um checkpoint intermediário com o artefato publicado.
 Arquivos de tipos, dependências e entrada do programa não necessariamente definem
 funções: isso é indicado explicitamente, sem inventar uma função para cada arquivo.
 Os caminhos dos títulos são links relativos a este documento.
 
 ## Situação das etapas
 
-| Etapa | Conteúdo                                                             | Situação     |
-| ----- | -------------------------------------------------------------------- | ------------ |
-| 1.1   | Inventário, decisões e roteiro                                       | Concluída    |
-| 1.2   | Episódios, recompensa, estado final e reset no Phaser                | Concluída    |
-| 1.3   | Protocolo validado entre jogo e Python                               | Concluída    |
-| 2.1   | Replay buffer e atualização DQN                                      | Concluída    |
-| 2.2   | Treino, checkpoint e retomada dos pesos                              | Concluída    |
-| 3.1   | Avaliação sem aprendizado e comparação aleatória                     | Concluída    |
-| 3.2   | Testes integrados, comandos e evidências                             | Concluída    |
-| 4     | Treino acompanhado, comparação e roteiro de estudo                   | Concluída    |
-| 5     | Arena completa, currículo, inferência no navegador e bots na partida | Em andamento |
+| Etapa | Conteúdo                                                             | Situação  |
+| ----- | -------------------------------------------------------------------- | --------- |
+| 1.1   | Inventário, decisões e roteiro                                       | Concluída |
+| 1.2   | Episódios, recompensa, estado final e reset no Phaser                | Concluída |
+| 1.3   | Protocolo validado entre jogo e Python                               | Concluída |
+| 2.1   | Replay buffer e atualização DQN                                      | Concluída |
+| 2.2   | Treino, checkpoint e retomada dos pesos                              | Concluída |
+| 3.1   | Avaliação sem aprendizado e comparação aleatória                     | Concluída |
+| 3.2   | Testes integrados, comandos e evidências                             | Concluída |
+| 4     | Treino acompanhado, comparação e roteiro de estudo                   | Concluída |
+| 5     | Arena completa, currículo, inferência no navegador e bots na partida | Concluída |
 
 ## 1.1 Inventário e decisões
 
@@ -1232,7 +1254,7 @@ sem alteração nesta task. O detalhamento por etapa acima explica cada arquivo 
 - Fechamento da etapa 4: resultados das corridas completas, comparação pareada,
   evidência em tempo real, instruções de uso e validação final neste documento.
 
-## 5. Jogo completo — implementação em andamento
+## 5. Jogo completo — implementação, treino e validação
 
 ### 5.1 O que muda e o que significa “pronta”
 
@@ -1808,3 +1830,105 @@ Passaram os testes de regressão e typecheck: **140 do jogo** e **173 C#** (mais
 teste de navegador opt-in). A correção só altera presença/aviso online; não altera
 pesos, sensores ou física usada nas avaliações locais. O teste de produção será
 repetido com a correção, sem forçar vencedor nem retirar o teste de transferência.
+
+### 5.16 Fechamento: como jogar, revisar e reproduzir
+
+**Aprovação final:** após a correção de presença, o teste
+`release-v2-browser-fixed-20261218.log` concluiu **dois rounds de campeonato em
+63 s** com o **bundle de produção e os pesos publicados**. Verificou teclado,
+carregamento da rede, bots agindo, transferência ao fechar o primeiro cliente,
+Overlay/Next, reset e resultados persistidos. Não foi usado vencedor forçado,
+teleporte, demonstrador como fallback ou banco de produção.
+
+A CI foi repetida após a correção: lint/format, typecheck e builds aprovados;
+**140 testes do jogo, 82 do app e 173 C#** passaram. O teste de navegador aparece
+como opt-in/ignorado na CI comum e foi aprovado separadamente. Também passaram
+**38 testes Python**, **três Node**, a fixture mecânica e a avaliação em tempo real.
+O JSON público e sua cópia em `dist` têm o mesmo hash registrado em 5.14.
+
+**Arquivo criado nesta etapa:**
+[`docs/AI_COMBAT_V2_EVALUATION.json`](AI_COMBAT_V2_EVALUATION.json). Não contém
+funções: registra arquitetura, hashes do JSON/checkpoint, linhagem do treino,
+configuração, sete avaliações com pesos congelados, resultados por cor e gates
+de integração. Os dados foram extraídos dos summaries/JSONL; avaliações incompletas,
+com erro, com updates ou com outro checkpoint não entram no relatório final.
+
+#### 5.16.1 Jogar
+
+No fluxo normal: entre no lobby, selecione uma cor humana, adicione AI nas cores
+livres e inicie. A rede roda localmente no navegador do controlador autorizado;
+os demais recebem os eventos normais do jogo. Não é necessário iniciar Python.
+
+Para uma demonstração offline, na raiz do repositório:
+
+```bash
+./node_modules/.bin/yarn --cwd frontend/game dev-nolog --port 5173 --strictPort
+```
+
+Abra `http://localhost:5173/?practice=1&players=4`. Também aceita `players=2`/`3`.
+Uma cor é humana e as demais usam a rede; WASD/setas movimentam e Space atira.
+R recria a arena e pode sortear outra cor humana. O modo prática não usa login,
+backend ou Python. O preview local em 5179 também serve o build final enquanto
+seu processo estiver ativo.
+
+#### 5.16.2 Avaliar sem mudar pesos
+
+Com o preview do jogo ativo, use uma **pasta de saída nova** a cada execução:
+
+```bash
+.venv/bin/python ai/run_experiment.py evaluate \
+  --full --players 4 --opponent scripted --episodes 30 \
+  --scenario-seed 2029 \
+  --checkpoint ai/runs/full-v2-mixed-curriculum-20261218/checkpoint.pt \
+  --run-dir ai/runs/manual-full-evaluation-new \
+  --game-url http://127.0.0.1:5179/ --timeout-seconds 900
+```
+
+Acrescente `--realtime` para não acelerar; `--players 2`/`3` varia o roster.
+`--policy random` cria referência aleatória; `--opponent random` muda os
+adversários, que é outra comparação. Evite treinos concorrentes ao medir FPS/
+tempo real. `--port` permite sessões locais separadas; não reutilize uma ocupada.
+
+Para analisar decisões, `AI_TRACE_PATH` solicita trace de uma avaliação curta;
+depois execute `python ai/analyze_trace.py <arquivo>`. O treino normal usa
+contadores de tamanho fixo, não guarda centenas de milhares de mensagens no Chrome.
+
+#### 5.16.3 Retomar e exportar
+
+O `.pt` local preserva configuração, redes principal/alvo, Adam e contadores;
+o replay recomeça vazio. Não carregue checkpoints de terceiros não confiáveis.
+`--checkpoint` em modo train retoma esse estado; `--balance-imitation` é um
+override explícito do treino, não uma regra aplicada durante a partida.
+
+Só substitua o modelo público depois de avaliar o novo candidato:
+
+```bash
+.venv/bin/python ai/export_model.py \
+  --checkpoint ai/runs/full-v2-mixed-curriculum-20261218/checkpoint.pt
+node node_modules/prettier/bin/prettier.cjs --write frontend/game/public/models/combat-v2.json
+./node_modules/.bin/yarn --cwd frontend/game build-nolog
+```
+
+Exportar um checkpoint diferente torna o relatório atual histórico; registre novos
+hashes e avaliações. Os modelos v1 e de seis sensores não são aceitos como v2.
+
+#### 5.16.4 Limites que permanecem
+
+- É uma IA de dificuldade básica, não uma política perfeita. No teste separado
+  de 100 partidas, vitórias por cor: red 7/27, blue 2/22, green 6/28, dark 7/23.
+  A diferença entre spawns merece estudo; não foi escondida pela média global.
+- Não houve avaliação quantitativa contra jogadores humanos, outros mapas ou
+  todas as condições de latência. Benchmarks de vitória usam Phaser local;
+  teste online comprova integração, não uma taxa de vitória humana.
+- Fechamento extremo 1 s / 3 s continua difícil (7/50); a regra normal é 25 s / 10 s.
+- O cérebro recebe navegação planejada e foi treinado também com exemplos. Não é
+  RL puro descobrindo toda a estratégia do zero.
+- A física continua client-authoritative. Há lease de bots e parada segura da
+  aba desconectada, não anticheat completo ou reconexão transparente com snapshot.
+- Validações de produção foram **locais**, com build otimizado, SignalR real e EF
+  InMemory isolado. Não houve push, deploy ou uso de banco/contas reais de produção.
+
+**Não resta um bloco obrigatório de implementação para jogar esta versão.**
+Melhorar dificuldade, uniformidade entre spawns e recuperação de rede são evoluções,
+não trabalho oculto apresentado como concluído. Os artefatos locais foram preservados
+e as entregas foram commitadas por etapa, sem falsificar horários.
