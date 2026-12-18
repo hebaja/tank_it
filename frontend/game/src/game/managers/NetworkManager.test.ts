@@ -180,7 +180,9 @@ describe('NetworkManager projectile lifecycle', () => {
         scene.events.on(GameEvent.NetworkLost, lost);
         const callback = hubMock.hub.onConnectionLost.mock.calls[0][0];
         callback();
+        callback();
         expect(lost).toHaveBeenCalledOnce();
+        expect(hubMock.hub.stop).toHaveBeenCalledOnce();
         manager.destroy();
         expect(hubMock.hub.offConnectionLost).toHaveBeenCalledWith(callback);
     });

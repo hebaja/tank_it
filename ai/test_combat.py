@@ -36,6 +36,7 @@ class CombatTests(unittest.TestCase):
         agent = self.agent()
         with tempfile.TemporaryDirectory() as directory:
             payload = export_policy(agent, Path(directory) / 'policy.json')
+            self.assertEqual((Path(directory)/'policy.json').stat().st_mode & 0o777,0o644)
             with self.assertRaises(ValueError):
                 export_policy(DQNAgent(), Path(directory) / 'legacy.json')
         self.assertEqual(payload['architecture'], [36,64,64,6])

@@ -55,6 +55,9 @@ def export_policy(agent, destination, source_checkpoint=None):
         with os.fdopen(descriptor, 'w', encoding='utf-8') as stream:
             json.dump(payload, stream, allow_nan=False, separators=(',', ':'))
             stream.write('\n')
+        # Public static asset: mkstemp defaults to 0600, which can break a
+        # non-root runtime after the production image copies the game bundle.
+        os.chmod(temporary, 0o644)
         os.replace(temporary, destination)
     finally:
         if os.path.exists(temporary):

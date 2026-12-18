@@ -1716,3 +1716,65 @@ resincronização completa de mapa/projéteis/partida em uma aba reconectada. Es
 para e orienta voltar ao lobby, em vez de usar autoridade/estado obsoletos.
 Reconexão transparente exigiria um snapshot autoritativo adicional e não é
 simulada silenciosamente por JoinRoom. A lease protege bots; não é anticheat geral.
+
+### 5.14 Seleção do artefato para a partida completa
+
+O treino misto terminou **500/500 episódios**, 91.419 decisões, 91.164 novos
+updates (total **223.880**), 126 vitórias durante exploração e 521,5 s, sem
+erros/cortes. São 375 rounds com tempos normais e 125 com fechamento acelerado.
+O comando e o coletor também concluíram. Não se somam updates de ramos distintos.
+
+Comparação de seleção (seed de validação 2026, 4 tanques, vs 3 programados):
+
+| Checkpoint                                    | Normal | Estresse (seed 2027)      | Decisão                                                                           |
+| --------------------------------------------- | ------ | ------------------------- | --------------------------------------------------------------------------------- |
+| Snapshot normal de 132.716 updates            | 25/100 | 3/30                      | Referência preservada                                                             |
+| Normal após 1.000 episódios / 279.886 updates | 22/100 | Não usado para selecionar | Não é automaticamente melhor por ser mais recente                                 |
+| Só perigos / 162.454 updates                  | 5/100  | 2/50                      | Rejeitado                                                                         |
+| Misto / 223.880 updates                       | 23/100 | 5/50                      | **Selecionado** para cobrir os dois regimes sem a regressão do ramo só de perigos |
+
+A diferença entre 23/100 e 25/100 não prova superioridade de um checkpoint; são
+amostras pequenas. A seleção priorizou cobertura do currículo e preservação do
+desempenho, não a alegação de um salto estatístico. O teste separado abaixo usa
+seed **9999**, que não foi usada nesses treinos nem para escolher esses pesos.
+
+| Teste separado do modelo selecionado               | Resultado                           |
+| -------------------------------------------------- | ----------------------------------- |
+| 4 tanques, rede vs 3 programados                   | **22/100 vitórias**, 0 erros/cortes |
+| 4 tanques, ações aleatórias vs 3 programados       | **3/100 vitórias**, 0 erros/cortes  |
+| 2 tanques, rede vs programado                      | **28/50 vitórias**, 0 erros/cortes  |
+| 3 tanques, rede vs 2 programados                   | **16/50 vitórias**, 0 erros/cortes  |
+| 4 tanques, rede vs 3 aleatórios                    | **27/50 vitórias**, 0 erros/cortes  |
+| Estresse extremo: aviso 1 s / anéis 3 s, seed 9998 | **7/50 vitórias**, 0 erros/cortes   |
+
+Esses testes são as corridas `release-v2-*` em `ai/runs/`. Avaliação tem zero
+updates e nenhuma demonstração executada. O cenário de estresse é propositalmente
+mais rápido que a regra online 25 s / 10 s; sua taxa baixa permanece registrada
+como limitação, não é apresentada como sucesso competitivo.
+
+**Artefato publicado no repositório:**
+
+- JSON: `frontend/game/public/models/combat-v2.json`.
+- Origem local: `ai/runs/full-v2-mixed-curriculum-20261218/checkpoint.pt`.
+- SHA-256 do checkpoint: `010d843e3586c6e2fa3f7dffcb46d0028e3a6e3878e258600c0f0640ce09624d`.
+- SHA-256 do JSON formatado: `e881961fad4b49c32d022154a7721607600088770bab0378cf870c2c593b58f4`.
+- 36 → 64 → 64 → 6, 6.918 parâmetros, 32 casos PyTorch/JavaScript.
+- O JSON contém apenas os pesos necessários à inferência e metadados, não o replay.
+  Para retomar o otimizador em outra máquina, preserve também o `.pt` local.
+
+`ai/export_model.py` foi ajustado para `export_policy` gravar o ativo público com
+permissão **0644**: `mkstemp` usava 0600, inadequado se o bundle fosse copiado para
+um runtime não-root. `ai/test_combat.py` confere a permissão. O arquivo gerado em
+`dist/models/` também está 0644 e tem o mesmo hash do JSON de origem. Esta entrega
+substitui o candidato público de 70.729 updates, não os checkpoints locais antigos.
+
+`NetworkManager.handleConnectionLost` também encerra o transporte após a primeira
+notificação; seu teste exige idempotência. Assim a reconexão automática não volta
+a emitir comandos de uma aba que já perdeu o estado/lease. A recuperação de uma
+partida em andamento continua explicitamente não transparente.
+
+**Gates já concluídos com este artefato:** `make ci` passou (lint/format,
+typecheck, builds, 139 testes do jogo, 82 do app e 172 C#). Um teste C# local de
+navegador é opt-in e aparece como ignorado na CI comum; será executado à parte
+com o bundle final. Também passaram 38 testes Python e três testes Node do coletor.
+A avaliação em tempo real e a última partida online ainda estão em verificação.

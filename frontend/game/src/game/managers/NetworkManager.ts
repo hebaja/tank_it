@@ -25,6 +25,7 @@ import type {
 export class NetworkManager {
     private scene: Scene;
     private hub: GameHubConnection;
+    private connectionLost = false;
     public readonly ready: Promise<RoomJoinedPayload>;
 
     constructor(scene: Scene) {
@@ -142,8 +143,14 @@ export class NetworkManager {
         this.scene.events.emit(GameEvent.TankMoved, payload);
     private handleBotRosterChanged = (payload: BotRosterPayload) =>
         this.scene.events.emit(GameEvent.BotRosterChanged, payload);
-    private handleConnectionLost = () =>
+    private handleConnectionLost = () => {
+        if (this.connectionLost) return;
+        this.connectionLost = true;
         this.scene.events.emit(GameEvent.NetworkLost);
+        // The relay has no full arena snapshot for a transparent rejoin.
+        // Stop reconnecting rather than sending with a stale room/lease.
+        void this.hub.stop().catch(() => {});
+    };
     private handleMatchEnd = (payload: MatchEndPayload) =>
         this.hub.sendMatchEnd(payload);
     private handleMatchStarted = (payload: MatchStartedPayload) =>
