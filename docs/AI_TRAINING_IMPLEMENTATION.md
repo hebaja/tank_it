@@ -16,15 +16,15 @@ Mensagens de erro e logs de execução são em inglês; explicações são em po
 
 ## Situação das etapas
 
-| Etapa | Conteúdo                                              | Situação         |
-| ----- | ----------------------------------------------------- | ---------------- |
-| 1.1   | Inventário, decisões e roteiro                        | Concluída        |
-| 1.2   | Episódios, recompensa, estado final e reset no Phaser | Em implementação |
-| 1.3   | Protocolo validado entre jogo e Python                | Pendente         |
-| 2.1   | Replay buffer e atualização DQN                       | Pendente         |
-| 2.2   | Treino, checkpoint e retomada dos pesos               | Pendente         |
-| 3.1   | Avaliação sem aprendizado e comparação aleatória      | Pendente         |
-| 3.2   | Testes integrados, comandos e evidências              | Pendente         |
+| Etapa | Conteúdo                                              | Situação  |
+| ----- | ----------------------------------------------------- | --------- |
+| 1.1   | Inventário, decisões e roteiro                        | Concluída |
+| 1.2   | Episódios, recompensa, estado final e reset no Phaser | Concluída |
+| 1.3   | Protocolo validado entre jogo e Python                | Concluída |
+| 2.1   | Replay buffer e atualização DQN                       | Pendente  |
+| 2.2   | Treino, checkpoint e retomada dos pesos               | Pendente  |
+| 3.1   | Avaliação sem aprendizado e comparação aleatória      | Pendente  |
+| 3.2   | Testes integrados, comandos e evidências              | Pendente  |
 
 ## 1.1 Inventário e decisões
 
@@ -55,13 +55,40 @@ consultada; índice de 27/10 está desatualizado para estes arquivos. A implemen
 
 ## 1.2 Episódios no Phaser
 
-Em implementação. Registro de arquivos e validação será atualizado junto da entrega.
+**Alterados:**
+
+- `frontend/game/src/game/contracts.ts`: observação/ação e envelope `TrainingMessage`.
+- `frontend/game/src/game/scenes/TrainingScene.ts`: resultado por ação, snapshot antes da destruição,
+  +50/-50, corte por passos, publicação após física (`POST_UPDATE`) e recriação dos tanques/munição.
+- `frontend/game/src/game/scenes/TrainingScene.test.ts`: substitui testes do ciclo antigo por
+  cenários do protocolo novo, resultados finais, reset, tempo, limpeza e mensagens inválidas.
+- `frontend/game/src/game/objects/Projectile.ts`: remove listener de bordas ao destruir, evitando
+  acúmulo entre tiros/episódios; preserva movimento multiplayer.
+- `frontend/game/src/game/objects/Projectile.test.ts`: testa remoção do mesmo callback registrado.
+
+**Fluxo:** janela de ação dura aproximadamente 100 ms de cena, arredondada aos frames
+(não é simulador determinístico de passo fixo). Após física envia um resultado, depois espera
+pausado. Em término/corte aceita apenas `reset` ou `stop`. O reset limpa grupos, sem duplicar
+mapa/colliders/socket, e restaura tanques e munição. `episodeSteps` na URL altera o padrão 300
+para testes (inteiro entre 1 e 10000).
+
+O inimigo não atira: -50 é implementado/testado, mas não ocorre naturalmente contra esse alvo.
 
 ## 1.3 Protocolo jogo/Python
 
-Planejado: `reset` fornece observação inicial; `step_result` fornece `StepResult`.
+**Criados:** `ai/protocol.py`, `ai/test_protocol.py`.
+**Alterado:** `ai/server.py`; este documento acompanha as etapas 1.2 e 1.3.
+
+`reset` fornece observação inicial; `step_result` fornece `StepResult`.
 Python responde `action`, `reset` ou `stop`, sempre ecoando o identificador recebido.
 Resultados finais são processados antes de qualquer reset, sem ligar episódios distintos.
+
+Cada pedido contém `requestId`, `episode`, `step`, `type` e `result`. Python rejeita sensores
+não finitos, flags inválidas, reset com recompensa e mensagens fora de sequência. Falhas de
+transporte abortam sem inventar transição. Atualizar navegador e servidor juntos.
+
+**Validação:** 103 testes do jogo e 5 testes Python de protocolo passaram. A contagem do jogo
+mudou por substituição dos testes do protocolo antigo. TypeScript/lint fazem parte do fechamento.
 
 ## 2.1 Aprendizado DQN
 

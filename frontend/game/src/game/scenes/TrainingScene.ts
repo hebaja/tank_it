@@ -4,6 +4,12 @@ import { GAME_CONFIG } from '../config/game';
 import { AmmoGauge } from '../objects/AmmoGauge';
 import { Projectile } from '../objects/Projectile';
 import { Tank } from '../objects/Tank';
+import type {
+    Action,
+    Observation,
+    StepResult,
+    TrainingMessage,
+} from '../contracts';
 
 interface SpawnPoint {
     x: number;
@@ -26,9 +32,18 @@ export class TrainingScene extends Scene {
     private actionTimer?: Phaser.Time.TimerEvent;
     private responseTimeout?: ReturnType<typeof setTimeout>;
     private simulationPausedAt?: number;
-    private currentAction = 0;
-    private controlState: 'connecting' | 'waiting' | 'acting' | 'stopped' =
+    private currentAction: Action = 0;
+    private controlState:
+        'connecting' | 'waiting' | 'acting' | 'finishing' | 'stopped' =
         'stopped';
+    private spawnLayer: Tilemaps.ObjectLayer | null = null;
+    private episode = 1;
+    private step = 0;
+    private requestId = 0;
+    private maxSteps = 300;
+    private terminalObservation?: Observation;
+    private reward = 0;
+    private awaitingReset = false;
     private static readonly ACTION_DURATION_MS = 100;
     private static readonly RESPONSE_TIMEOUT_MS = 5000;
 
@@ -47,7 +62,20 @@ export class TrainingScene extends Scene {
     }
 
     create() {
+        const configuredSteps = new URLSearchParams(window.location.search).get(
+            'episodeSteps',
+        );
+        if (configuredSteps !== null) {
+            const steps = Number(configuredSteps);
+            if (!Number.isInteger(steps) || steps < 1 || steps > 10000) {
+                throw new Error(
+                    'episodeSteps must be an integer between 1 and 10000',
+                );
+            }
+            this.maxSteps = steps;
+        }
         const tanksSpawnLayer = this.createMap();
+        this.spawnLayer = tanksSpawnLayer;
         this.createGroups();
         this.createTanks(tanksSpawnLayer);
         this.createCollisions();
@@ -68,23 +96,15 @@ export class TrainingScene extends Scene {
         this.connection = connection;
         this.startResponseTimeout();
 
-        connection.onopen = () => this.requestAction();
-        connection.onmessage = (event) => this.receiveAction(event);
+        connection.onopen = () => this.sendResult('reset', this.makeResult());
+        connection.onmessage = (event) => this.receiveCommand(event);
         connection.onerror = () =>
             this.stopControl('Connection failed. Run ai/server.py and reload.');
         connection.onclose = () =>
             this.stopControl('Python disconnected. Reload to try again.');
     }
 
-    private requestAction() {
-        if (this.controlState === 'stopped' || this.controlState === 'waiting')
-            return;
-        if (!this.agentTank.active || !this.enemyTank.active) {
-            this.stopControl(
-                'Episode ended. Automatic reset is not implemented yet.',
-            );
-            return;
-        }
+    private sendResult(type: TrainingMessage['type'], result: StepResult) {
         if (this.connection?.readyState !== WebSocket.OPEN) {
             this.stopControl('The Python connection is not open.');
             return;
@@ -92,26 +112,40 @@ export class TrainingScene extends Scene {
 
         this.actionTimer?.remove(false);
         this.actionTimer = undefined;
-        this.agentTank.setVelocity(0, 0);
+        if (this.agentTank.active) this.agentTank.setVelocity(0, 0);
         this.controlState = 'waiting';
         // Pausa também tiros, recarga e relógio: a rede não ganha tempo extra
         // de simulação enquanto o Python calcula a próxima decisão.
         this.pauseSimulation();
         this.startResponseTimeout();
-        this.connection.send(
-            JSON.stringify({
-                type: 'observation',
-                observation: this.agentTank.getObservation(this.enemyTank),
-            }),
-        );
+        const message: TrainingMessage = {
+            type,
+            requestId: ++this.requestId,
+            episode: this.episode,
+            step: this.step,
+            result,
+        };
+        this.connection.send(JSON.stringify(message));
     }
 
-    private receiveAction(event: MessageEvent) {
+    private receiveCommand(event: MessageEvent) {
         if (this.controlState !== 'waiting') return;
 
-        let action: number;
+        let action: Action;
         try {
             const data = JSON.parse(event.data);
+            if (data.requestId !== this.requestId)
+                throw new Error('Unexpected response identifier');
+            if (data.type === 'stop') {
+                this.stopControl('Run completed.');
+                return;
+            }
+            if (this.awaitingReset && data.type === 'reset') {
+                this.resetEpisode();
+                return;
+            }
+            if (this.awaitingReset || data.type !== 'action')
+                throw new Error('Unexpected command');
             action = data.action;
             if (!Number.isInteger(action) || action < 0 || action > 5) {
                 throw new Error('Invalid action message');
@@ -136,15 +170,71 @@ export class TrainingScene extends Scene {
         console.debug('[Training] Action received:', action);
         this.actionTimer = this.time.delayedCall(
             TrainingScene.ACTION_DURATION_MS,
-            () => this.requestAction(),
+            () => this.finishAction(),
         );
+    }
+
+    private makeResult(): StepResult {
+        return {
+            observation:
+                this.terminalObservation ??
+                this.agentTank.getObservation(this.enemyTank),
+            reward: this.reward,
+            endedByDestruction: this.terminalObservation !== undefined,
+            timeLimitReached:
+                this.step >= this.maxSteps && !this.terminalObservation,
+            info: {
+                episode: this.episode,
+                step: this.step,
+                outcome: this.terminalObservation
+                    ? this.reward > 0
+                        ? 'win'
+                        : 'loss'
+                    : this.step >= this.maxSteps
+                      ? 'timeout'
+                      : 'running',
+                actionDurationMs: TrainingScene.ACTION_DURATION_MS,
+            },
+        };
+    }
+
+    private finishAction() {
+        if (this.controlState !== 'acting') return;
+        this.controlState = 'finishing';
+        this.actionTimer?.remove(false);
+        this.actionTimer = undefined;
+        // Envia somente depois da física deste frame, inclusive colisões.
+        this.events.once(Scenes.Events.POST_UPDATE, this.publishStep, this);
+    }
+
+    private publishStep = () => {
+        if (this.controlState !== 'finishing') return;
+        this.step++;
+        const result = this.makeResult();
+        this.awaitingReset =
+            result.endedByDestruction || result.timeLimitReached;
+        this.reward = 0;
+        this.sendResult('step_result', result);
+    };
+
+    private resetEpisode() {
+        clearTimeout(this.responseTimeout);
+        this.projectileGroup.clear(true, true);
+        this.tankGroup.clear(true, true);
+        this.episode++;
+        this.step = 0;
+        this.reward = 0;
+        this.terminalObservation = undefined;
+        this.awaitingReset = false;
+        this.createTanks(this.spawnLayer);
+        this.sendResult('reset', this.makeResult());
     }
 
     update() {
         if (this.controlState !== 'acting') return;
         if (!this.agentTank.active || !this.enemyTank.active) {
             this.stopControl(
-                'Episode ended. Automatic reset is not implemented yet.',
+                'A tank was destroyed without a terminal snapshot.',
             );
             return;
         }
@@ -182,6 +272,7 @@ export class TrainingScene extends Scene {
 
     private disconnectFromPython() {
         this.controlState = 'stopped';
+        this.events.off(Scenes.Events.POST_UPDATE, this.publishStep, this);
         this.simulationPausedAt = undefined;
         clearTimeout(this.responseTimeout);
         this.responseTimeout = undefined;
@@ -319,7 +410,18 @@ export class TrainingScene extends Scene {
                     return;
                 }
 
-                // TODO: registrar recompensa e observação final antes da destruição.
+                if (
+                    !this.terminalObservation &&
+                    (this.controlState === 'acting' ||
+                        this.controlState === 'finishing')
+                ) {
+                    // Observação ainda é válida: nenhum tanque foi destruído.
+                    this.terminalObservation = this.agentTank.getObservation(
+                        this.enemyTank,
+                    );
+                    this.reward = tank === this.enemyTank ? 50 : -50;
+                    this.finishAction();
+                }
                 tank.destroy();
                 projectile.destroy();
             },

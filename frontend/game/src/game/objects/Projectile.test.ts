@@ -140,4 +140,14 @@ describe('Projectile', () => {
             expect.any(Function),
         );
     });
+
+    it('removes its exact listener when destroyed between episodes', () => {
+        const { projectile, world } = createProjectile();
+        const listener = world.on.mock.calls[0][1];
+        projectile.destroy();
+        expect(world.off).toHaveBeenCalledExactlyOnceWith(
+            'worldbounds',
+            listener,
+        );
+    });
 });
