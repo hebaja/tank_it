@@ -22,8 +22,8 @@ Mensagens de erro e logs de execução são em inglês; explicações são em po
 | 1.2   | Episódios, recompensa, estado final e reset no Phaser | Concluída |
 | 1.3   | Protocolo validado entre jogo e Python                | Concluída |
 | 2.1   | Replay buffer e atualização DQN                       | Concluída |
-| 2.2   | Treino, checkpoint e retomada dos pesos               | Pendente  |
-| 3.1   | Avaliação sem aprendizado e comparação aleatória      | Pendente  |
+| 2.2   | Treino, checkpoint e retomada dos pesos               | Concluída |
+| 3.1   | Avaliação sem aprendizado e comparação aleatória      | Concluída |
 | 3.2   | Testes integrados, comandos e evidências              | Pendente  |
 
 ## 1.1 Inventário e decisões
@@ -120,14 +120,47 @@ Referências técnicas:
 
 ## 2.2 Execução e persistência
 
-Pendente. Checkpoints guardarão pesos e estado do otimizador; a memória de experiências
-continua em RAM e não deve ser confundida com uma retomada idêntica de toda a simulação.
+**Criados:** `ai/session.py`, `ai/runner.py`, `ai/train.py`, `ai/test_session.py`.
+**Alterados:** `ai/server.py` e este roteiro.
+
+`TrainingSession.handle` une o resultado da ação anterior à observação guardada,
+alimenta replay/otimizador apenas em modo treino e decide `action/reset/stop`.
+`runner.run` limita episódios, aceita só um navegador, grava métricas JSONL por episódio,
+salva checkpoint a cada cinco episódios e ao sair (inclusive interrupção), e escreve resumo.
+Diretório de execução deve ser novo: evita sobrescrever experimentos anteriores.
+O servidor encerra ao concluir; nenhuma reconexão automática transforma execução interrompida
+em continuação silenciosa. Falha de mensagem/conexão sai com erro, mantendo dados completos.
+
+`server.py` permanece como entrada de inferência, agora usando o mesmo protocolo da sessão.
+`train.py` liga exploração e aprendizado. `--checkpoint` restaura pesos/Adam/contadores,
+mas começa replay vazio e novas tentativas; não promete retomada exata de aleatoriedade.
+O agente aguarda novo warmup da memória após carregar.
+
+**Métricas:** `episodes.jsonl` contém política, retorno, passos, vitória/derrota/corte,
+epsilon, loss média (vazia antes do warmup), contador de updates e ambiente.
+`summary.json` agrega taxa de vitória, retorno/passos médios e `updates_during_run`.
+
+**Validação:** testes de sessão confirmam que a experiência corresponde à ação enviada,
+resultado terminal entra antes do reset e mensagens inválidas não entram na memória.
+Treino real no Chrome: três episódios de quatro passos, 12 transições, nove updates,
+checkpoint gravado. Episódios tão curtos só verificam a integração; todos tiveram retorno 0.
 
 ## 3.1 Avaliação
 
-Pendente. Rodar episódios com política gulosa e política aleatória no mesmo cenário,
-registrando vitórias, derrotas, cortes, retorno e número de passos. Uma comparação curta
-é evidência funcional, não prova estatística de aprendizado/generalização.
+**Criado:** `ai/evaluate.py`.
+**Reutilizados/alterados nesta entrega:** `ai/session.py`, `ai/runner.py`,
+`ai/test_session.py`, `ai/server.py` e este roteiro.
+
+`evaluate.py --policy compare` roda N episódios aleatórios e depois N gulosos no mesmo
+cenário de spawn fixo, sem inserir replay, avançar epsilon ou atualizar parâmetros.
+Política gulosa/comparação exige checkpoint; aleatória pode rodar sem ele.
+O jogo precisa usar a mesma URL/configuração nos dois grupos. A seed controla Python,
+não torna a física de browser determinística. Não há generalização para outros mapas implícita.
+
+**Validação:** comparação real no Chrome com dois episódios por política, quatro passos
+cada. Ambas tiveram retorno 0 (teste funcional curto), `updates_during_run = 0` e hash do
+checkpoint preservado. Testes Python também comparam parâmetros antes/depois da avaliação.
+O registro da verificação final e comandos estão na etapa 3.2.
 
 ## 3.2 Validação e operação
 
