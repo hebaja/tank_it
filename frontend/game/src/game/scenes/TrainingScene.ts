@@ -184,6 +184,8 @@ export class TrainingScene extends Scene {
             timeLimitReached:
                 this.step >= this.maxSteps && !this.terminalObservation,
             info: {
+                scenario: 'static-blue-red-v1',
+                maxSteps: this.maxSteps,
                 episode: this.episode,
                 step: this.step,
                 outcome: this.terminalObservation

@@ -24,7 +24,7 @@ Mensagens de erro e logs de execução são em inglês; explicações são em po
 | 2.1   | Replay buffer e atualização DQN                       | Concluída |
 | 2.2   | Treino, checkpoint e retomada dos pesos               | Concluída |
 | 3.1   | Avaliação sem aprendizado e comparação aleatória      | Concluída |
-| 3.2   | Testes integrados, comandos e evidências              | Pendente  |
+| 3.2   | Testes integrados, comandos e evidências              | Concluída |
 
 ## 1.1 Inventário e decisões
 
@@ -164,5 +164,174 @@ O registro da verificação final e comandos estão na etapa 3.2.
 
 ## 3.2 Validação e operação
 
-Pendente. Documentar comandos executáveis, testes automatizados, prova com navegador
-e todas as limitações restantes. Não fazer push nem incluir artefatos de treino no Git.
+**Criado:** `ai/browser_smoke.mjs` (navegador headless isolado, sem pacote npm adicional).
+**Alterados:** `ai/test_model.py` (vira teste automatizado sem executar inferência ao importar),
+`frontend/game/src/game/scenes/TrainingScene.ts` (identifica cenário e limite em `info`)
+e este roteiro.
+
+### 3.2.1 Fluxo completo para leitura do código
+
+1. `TrainingScene.create` monta arena, grupos, tanques e colisores; ao fim do CREATE conecta.
+2. `sendResult('reset', ...)` envia observação limpa e fica pausada.
+3. `TrainingSession.handle` valida sequência, seleciona ação e guarda estado/ação pendentes.
+4. `receiveCommand` aceita apenas resposta com o identificador atual, retoma e aplica ação.
+5. `update` mantém movimento/giro; tiro é único na decisão. O timer fecha a janela.
+6. `finishAction/publishStep` espera a física finalizar, incrementa passo e envia `StepResult`.
+7. Python combina resultado com estado/ação anteriores, insere experiência e chama `learn`
+   (somente no modo treino e depois do warmup).
+8. Se terminou: registra métricas, responde `reset` ou `stop`. Caso contrário, próxima ação.
+9. `resetEpisode` destrói tiros/tanques e recria munição/posições, mantendo mapa, colliders e socket.
+
+### 3.2.2 Preparar ambiente e executar
+
+Todos os comandos abaixo partem da raiz do repositório. Python 3.12 e Node 22+.
+Use a `.venv` do projeto. Para instalar em um ambiente novo:
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+.venv/bin/python -m pip install -r ai/requirements.txt
+```
+
+O arquivo de dependências aceita faixas compatíveis; não é um lockfile integral.
+Ambiente verificado: PyTorch 2.15.0+cpu e websockets 17.4. GPU não é necessária.
+Use o Yarn do repositório: o `yarn` global desta máquina pode ser um programa Python
+diferente do gerenciador Node.
+
+**Terminal 1 — Vite (sem precisar subir API ou banco):**
+
+```bash
+./node_modules/.bin/yarn --cwd frontend/game dev-nolog --host 127.0.0.1 --port 5178 --strictPort
+```
+
+**Terminal 2 — treinamento:**
+
+```bash
+.venv/bin/python ai/train.py --episodes 100 --run-dir ai/runs/first-training
+```
+
+Abrir `http://127.0.0.1:5178/?training=1` no navegador. O servidor usa somente
+`127.0.0.1:8765`; não iniciar treino e avaliação simultaneamente na mesma porta.
+Manter a aba visível para evitar throttling do navegador. Sem `training=1` o jogo normal
+é preservado. O servidor aguarda conexão por 120 s e mensagens por 60 s; o navegador
+aguarda resposta por 5 s. Todos são limites de transporte, não recompensas negativas.
+
+Saídas: `ai/runs/first-training/episodes.jsonl`, `summary.json`, `checkpoint.pt`.
+Use outro diretório em cada execução. Para interromper: Ctrl+C no Python; para nova
+execução reinicie servidor e recarregue a página. Se a conexão falhar, a cena para.
+
+**Retomar pesos (nova memória e novas tentativas):**
+
+```bash
+.venv/bin/python ai/train.py --checkpoint ai/runs/first-training/checkpoint.pt --episodes 100 --run-dir ai/runs/continued-training
+```
+
+`--checkpoint` usa a configuração salva, inclusive lote/warmup/seed. Alterações desses
+argumentos não substituem a configuração do checkpoint. Seed da sessão aleatória da
+avaliação é independente, definida por `--seed`.
+
+**Comparar política aleatória com o checkpoint, sem treinar:**
+
+```bash
+.venv/bin/python ai/evaluate.py --checkpoint ai/runs/first-training/checkpoint.pt --policy compare --episodes 20 --run-dir ai/runs/first-evaluation
+```
+
+Recarregar a mesma URL do jogo. Executa 20 episódios aleatórios e 20 gulosos.
+`--policy greedy` avalia só o modelo; `--policy random` dispensa checkpoint.
+`summary.json` deve informar `updates_during_run: 0`. Não comparar corridas com
+valores diferentes de `episodeSteps` como se fossem o mesmo ambiente.
+
+Para apenas observar a rede sem aprendizado:
+
+```bash
+.venv/bin/python ai/server.py --checkpoint ai/runs/first-training/checkpoint.pt --episodes 10
+```
+
+Sem checkpoint, `server.py` usa pesos iniciais não treinados. Não é uma IA pronta.
+
+### 3.2.3 Testes e reprodução do smoke
+
+```bash
+.venv/bin/python -m unittest discover -s ai -p 'test_*.py' -v
+./node_modules/.bin/yarn --cwd frontend/game test
+./node_modules/.bin/yarn --cwd frontend/game typecheck
+```
+
+Smoke curto para integração (Vite já iniciado e diretório de saída ainda inexistente):
+
+```bash
+.venv/bin/python ai/train.py --episodes 3 --batch-size 4 --learning-starts 4 --run-dir ai/runs/smoke-train
+```
+
+Em outro terminal:
+
+```bash
+node ai/browser_smoke.mjs 'http://127.0.0.1:5178/?training=1&episodeSteps=4'
+```
+
+Requer Chrome/Chromium instalado; `BROWSER_BIN` pode selecionar o executável.
+`CHROME_NO_SANDBOX=1` é opção **somente** para ambiente de teste isolado que exija isso,
+não uma recomendação para navegar normalmente. O smoke usa perfil temporário separado,
+intercepta só mensagens da IA e encerra seu próprio navegador. Aguarda `stop` por até 60 s;
+foi feito para execuções curtas, não para acompanhar os 100 episódios padrão.
+
+### 3.2.4 Evidências obtidas em 18/12/2026
+
+| Verificação                                          | Resultado                                                                             | Interpretação                                                               |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Treino no Chrome, 3 episódios × 4 passos             | 12 transições, 9 updates, 3 cortes, retorno 0                                         | Atualização e reset funcionam; não demonstra desempenho aprendido.          |
+| Avaliação do checkpoint, 2 aleatórios + 2 gulosos    | 16 passos, 4 cortes, 0 updates adicionais                                             | Avaliação não treina.                                                       |
+| Hash do checkpoint antes/depois da avaliação         | SHA-256 `0f799f09c4807af905df4c0d5c9ace358e85c81f379d860b4e64105e387ebf0e` preservado | Arquivo de entrada não foi modificado.                                      |
+| Fixture determinística que sempre atira, 2 episódios | 2 vitórias, +50 cada, 39 passos no total, sem exceções                                | Tiro, recompensa terminal e reset funcionam; fixture **não foi aprendida**. |
+| Python                                               | 19 testes automatizados                                                               | Modelo, replay, DQN, protocolo e sessão.                                    |
+| Jogo                                                 | 103 testes automatizados                                                              | Inclui episódios e regressão do listener de projétil.                       |
+
+Também passaram TypeScript dos dois frontends, ESLint dos arquivos TypeScript alterados,
+Prettier, verificação de whitespace e build de produção do jogo. Backend C# não foi alterado;
+não foram executadas migrations nem iniciados banco/API. Os processos temporários de teste
+foram encerrados. Nenhum push foi feito.
+
+Os artefatos de verificação ficam em `ai/runs/verification-*-20261218`, ignorados pelo Git.
+Eles não são entregues como um modelo treinado de produção. Loss menor não basta:
+acompanhar principalmente retorno/vitórias contra a referência aleatória em corridas maiores.
+
+### 3.2.5 Limitações e próximos experimentos (não pendências de infraestrutura)
+
+- Não foi feito treino longo nem demonstrada superioridade sobre política aleatória.
+- Alvo parado e spawn azul/vermelho fixo: memorizar esse duelo não é generalizar para
+  quatro posições, mapas com obstáculos ou adversário móvel.
+- Seis sensores não informam tiros em voo, distância às paredes ou progresso da recarga;
+  o agente observa apenas parte do estado real. Experimentos mais complexos exigem sensores novos
+  e um novo modelo/checkpoint compatível, não reutilização cega dos pesos atuais.
+- Recompensa esparsa: vários episódios podem não gerar acerto. Não confundir ausência
+  de vitórias iniciais com bug; verificar tempo de episódio, exploração e métricas.
+- Simulação roda no browser, em tempo aproximadamente real; janelas são arredondadas a frames,
+  e a física não é determinística. Não há aceleração headless massiva nem self-play.
+- Corte de tempo externo permite bootstrap; destruição não. Derrota é testada, mas
+  inimigo parado não atira. Recompensas de óleo/barris/interceptação ficaram fora deste MVP.
+- Checkpoint não inclui replay/estado aleatório, portanto não é uma retomada exata.
+- WebSocket é ferramenta **local** sem autenticação para desenvolvimento. Não expor a porta
+  publicamente. Implantação online/ONNX/multiplayer não faz parte deste ciclo de treino.
+
+## Inventário consolidado desta task
+
+**Criados:** `docs/AI_TRAINING_IMPLEMENTATION.md`, `ai/protocol.py`, `ai/test_protocol.py`,
+`ai/replay_buffer.py`, `ai/agent.py`, `ai/test_agent.py`, `ai/requirements.txt`, `ai/session.py`,
+`ai/runner.py`, `ai/train.py`, `ai/evaluate.py`, `ai/test_session.py`, `ai/browser_smoke.mjs`.
+
+**Alterados:** `.gitignore`, `ai/server.py`, `ai/test_model.py`,
+`frontend/game/src/game/contracts.ts`, `frontend/game/src/game/scenes/TrainingScene.ts`,
+`frontend/game/src/game/scenes/TrainingScene.test.ts`, `frontend/game/src/game/objects/Projectile.ts`,
+`frontend/game/src/game/objects/Projectile.test.ts`.
+
+`ai/model.py`, `ai/experience.py`, entradas do jogo, Tank e backend C# foram reutilizados
+sem alteração nesta task. O detalhamento por etapa acima explica cada arquivo e sua validação.
+
+## Registro de commits
+
+- `88ebecc`: etapa 1.1 — roteiro e decisões iniciais.
+- `b9455d5`: etapas 1.2/1.3 — episódios, recompensa, reset e protocolo.
+- `ea3aacb`: etapa 2.1 — replay, DQN, checkpoints e testes.
+- `3efd697`: etapas 2.2/3.1 — execução limitada, métricas e avaliação.
+- A etapa 3.2 é entregue no commit deste registro, com smoke reproduzível, teste do modelo
+  e evidências. Os artefatos de execução permanecem locais e ignorados.
