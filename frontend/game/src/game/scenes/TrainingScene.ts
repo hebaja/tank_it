@@ -46,6 +46,9 @@ export class TrainingScene extends Scene {
     private awaitingReset = false;
     private accelerated = false;
     private simulationTime = 0;
+    private angleRange = 0;
+    private scenarioSeed = 42;
+    private scenarioRandomState = 42;
     private static readonly ACTION_DURATION_MS = 100;
     private static readonly RESPONSE_TIMEOUT_MS = 5000;
 
@@ -66,6 +69,23 @@ export class TrainingScene extends Scene {
     create() {
         const parameters = new URLSearchParams(window.location.search);
         this.accelerated = parameters.get('trainingFast') === '1';
+        this.angleRange = Number(parameters.get('trainingAngleRange') ?? 0);
+        this.scenarioSeed = Number(parameters.get('trainingSeed') ?? 42);
+        this.scenarioRandomState = this.scenarioSeed;
+        if (
+            !Number.isFinite(this.angleRange) ||
+            this.angleRange < 0 ||
+            this.angleRange > 180
+        ) {
+            throw new Error('trainingAngleRange must be between 0 and 180');
+        }
+        if (
+            !Number.isInteger(this.scenarioSeed) ||
+            this.scenarioSeed < 0 ||
+            this.scenarioSeed > 0xffffffff
+        ) {
+            throw new Error('trainingSeed must be an unsigned 32-bit integer');
+        }
         const configuredSteps = parameters.get('episodeSteps');
         if (configuredSteps !== null) {
             const steps = Number(configuredSteps);
@@ -221,6 +241,8 @@ export class TrainingScene extends Scene {
                       : 'running',
                 actionDurationMs: TrainingScene.ACTION_DURATION_MS,
                 simulationMode: this.accelerated ? 'fixed-60hz' : 'realtime',
+                angleRange: this.angleRange,
+                scenarioSeed: this.scenarioSeed,
             },
         };
     }
@@ -384,11 +406,21 @@ export class TrainingScene extends Scene {
             throw new Error('Training requires blue and red tank spawns');
         }
 
+        // Gerador local: repetir seed repete orientações sem afetar Math.random do jogo.
+        let agentAngle = agentSpawn.angle;
+        if (this.angleRange > 0) {
+            this.scenarioRandomState =
+                (Math.imul(this.scenarioRandomState, 1664525) + 1013904223) >>>
+                0;
+            agentAngle +=
+                ((this.scenarioRandomState / 0x100000000) * 2 - 1) *
+                this.angleRange;
+        }
         this.agentTank = new Tank(
             this,
             agentSpawn.x,
             agentSpawn.y,
-            agentSpawn.angle,
+            agentAngle,
             Color.blue,
             this.tankGroup,
             this.projectileGroup,

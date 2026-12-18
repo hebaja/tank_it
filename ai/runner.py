@@ -4,6 +4,8 @@ import argparse
 import asyncio
 import json
 import math
+import time
+from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -25,12 +27,16 @@ def parser(mode):
     result.add_argument('--policy', choices=['greedy', 'random', 'compare'], default='greedy')
     result.add_argument('--batch-size', type=int, default=64)
     result.add_argument('--learning-starts', type=int, default=256)
+    result.add_argument('--learning-rate', type=float, default=0.001)
+    result.add_argument('--epsilon-decay-steps', type=int, default=10000)
     result.add_argument('--connect-timeout', type=float, default=120)
     result.add_argument('--message-timeout', type=float, default=60)
     return result
 
 
 async def run(mode, args):
+    started_at = datetime.now(timezone.utc).isoformat()
+    started = time.perf_counter()
     if args.episodes < 1 or not 1 <= args.port <= 65535:
         raise ValueError("Invalid episode count or port")
     if any(not math.isfinite(value) or value <= 0 for value in (args.connect_timeout, args.message_timeout)):
@@ -41,7 +47,8 @@ async def run(mode, args):
         raise ValueError("Greedy evaluation requires --checkpoint")
     torch.set_num_threads(1)
     agent = DQNAgent.load(args.checkpoint) if args.checkpoint else DQNAgent(DQNConfig(
-        seed=args.seed, batch_size=args.batch_size, learning_starts=args.learning_starts))
+        seed=args.seed, batch_size=args.batch_size, learning_starts=args.learning_starts,
+        learning_rate=args.learning_rate, epsilon_decay_steps=args.epsilon_decay_steps))
     directory = args.run_dir or Path('ai/runs') / (datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + uuid4().hex[:8])
     directory.mkdir(parents=True, exist_ok=False)
     metrics = directory / 'episodes.jsonl'
@@ -90,7 +97,10 @@ async def run(mode, args):
             agent.save(checkpoint)
         summary = session.summary()
         summary.update({'seed': args.seed, 'checkpoint': str(args.checkpoint) if args.checkpoint else None,
-                        'errors': failures})
+                        'errors': failures, 'started_at_utc': started_at,
+                        'elapsed_seconds': time.perf_counter() - started,
+                        'config': asdict(agent.config), 'decisions': agent.decisions,
+                        'replay_size': len(agent.memory)})
         with (directory / 'summary.json').open('x', encoding='utf-8') as stream:
             json.dump(summary, stream, indent=2, allow_nan=False)
         print(json.dumps(summary, indent=2), flush=True)

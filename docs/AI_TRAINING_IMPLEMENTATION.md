@@ -752,8 +752,82 @@ integração, não desempenho aprendido. Artefatos em
 
 ### 4.3 Experimentos e resultados
 
-Registro em andamento. Cada linha finalizada informará diretório, configuração,
-taxa de vitória, retorno, passos, updates, limitações e decisão seguinte.
+#### 4.3.1 Referência antes do treino
+
+Artefatos: `ai/runs/overnight-initial-20261218/checkpoint.pt` (agente novo, seed 42)
+e `ai/runs/overnight-baseline-20261218/`. URL com `trainingFast=1`, limite 300,
+sem variação de ângulo. Avaliação: 30 episódios aleatórios seguidos de 30 gulosos.
+
+| Política                 | Vitórias      | Retorno médio | Passos médios | Updates |
+| ------------------------ | ------------- | ------------- | ------------- | ------- |
+| Aleatória                | 23/30 (76,7%) | 38,33         | 99,3          | 0       |
+| Rede inicial, sem treino | 30/30 (100%)  | 50            | 22            | 0       |
+
+**Interpretação:** a rede inicial escolhe ação 5 no estado inicial. Como o canhão
+já aponta para o inimigo, ela vence sem aprender a mirar. O critério de 90% é
+insuficiente nesse cenário, pois já foi atingido antes do treino. Não atribuir
+essas vitórias à otimização dos pesos. Decisão: manter esse teste como referência
+e acrescentar variação controlada da orientação inicial, sem mover o alvo nem
+adicionar recompensas artificiais.
+
+### 4.4 Adaptação do cenário: aprender a corrigir a mira
+
+**Alterado:** [`frontend/game/src/game/scenes/TrainingScene.ts`](../frontend/game/src/game/scenes/TrainingScene.ts).
+`create` valida `trainingAngleRange` de 0 a 180 graus e `trainingSeed` inteiro
+sem sinal de 32 bits. `createTanks` acrescenta um deslocamento pseudoaleatório
+à orientação inicial do agente, no intervalo `[-range, +range]`. Um gerador
+local simples repete a sequência com a mesma seed, sem alterar `Math.random`.
+Os pontos de spawn, alvo parado, sensores, ações e arquitetura continuam iguais.
+`makeResult` registra a amplitude em `info.angleRange`. Nenhum método novo foi
+necessário; são extensões dos três métodos existentes.
+
+O estado interno do gerador é separado da seed inicial, também registrada em
+`info.scenarioSeed`, para os arquivos de métricas conservarem a configuração
+original em vez de somente um estado aleatório já avançado.
+
+Sem esses parâmetros, a configuração original permanece inalterada. Treino e
+avaliação podem usar amplitudes iguais com seeds de cenário diferentes. Isso
+testa novas orientações, **não** generalização para novos mapas ou posições.
+
+**Alterado:** [`frontend/game/src/game/scenes/TrainingScene.test.ts`](../frontend/game/src/game/scenes/TrainingScene.test.ts).
+Novos callbacks confirmam repetição da sequência por seed, variação entre
+episódios e rejeição de quatro configurações inválidas.
+
+**Criado:** [`ai/check_environment.py`](../ai/check_environment.py), fixture de
+diagnóstico independente da rede. Não produz experiências para o treino:
+
+| Função nova                                 | Por que existe                                                                                                                                                                                                                                                |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check_mode(accelerated)`                   | Inicia servidor temporário e smoke real, envia uma sequência finita: mover, girar para longe do alvo, atirar cinco vezes e esperar. Exige movimento, entrada/saída da recarga, sensores finitos e reset com munição pronta. Devolve medições do modo testado. |
+| `handle(connection)` dentro de `check_mode` | Valida cada mensagem com o protocolo existente e responde com a próxima ação roteirizada, reset ou stop. Não usa `TankBrain`, replay ou `learn`: é controle experimental, não desempenho aprendido.                                                           |
+| `main()` assíncrona                         | Executa a mesma verificação em tempo real e acelerado e imprime JSON comparativo. Ajuda a detectar se a aceleração mudou a recarga em vez de apenas reduzir o tempo de espera.                                                                                |
+
+Com Vite ativo e porta 8765 livre: `.venv/bin/python ai/check_environment.py`.
+Esse arquivo é um teste integrado executado explicitamente, não incluído na
+descoberta automática `test_*.py`.
+
+### 4.5 Metadados de execução e parâmetros ajustáveis
+
+**Alterado:** [`ai/runner.py`](../ai/runner.py).
+`parser` passa a aceitar `--learning-rate` e `--epsilon-decay-steps` para novos
+agentes. `run` os encaminha a `DQNConfig` e acrescenta a `summary.json`:
+configuração completa, instante inicial UTC, tempo real decorrido, decisões e
+tamanho do replay. Isso permite distinguir uma execução curta de uma longa e
+reproduzir os hiperparâmetros usados. Ao carregar checkpoint, continua valendo
+a configuração salva, não uma troca silenciosa de hiperparâmetros por CLI.
+
+**Criado:** [`ai/test_runner.py`](../ai/test_runner.py), classe `RunnerTests`:
+
+| Método novo                                              | Por que existe                                                                                                                             |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `test_training_hyperparameters_can_be_set_explicitly()`  | Verifica leitura dos dois novos parâmetros pela CLI.                                                                                       |
+| `test_invalid_arguments_fail_before_starting_a_server()` | Rejeita episódios/porta/timeouts/política/checkpoint/hiperparâmetros inválidos antes de iniciar transporte ou criar diretório de execução. |
+
+Para manter experimentos estáveis enquanto outros arquivos são documentados,
+as corridas maiores usam o build de produção servido na porta 5179, sem HMR.
+O Vite de desenvolvimento na 5178 é usado no diagnóstico. Não editar/recompilar
+o bundle servido no meio de uma corrida; registrar os parâmetros da URL junto
+do checkpoint para não misturar ambientes.
 
 ## Inventário consolidado desta task
 

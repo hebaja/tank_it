@@ -351,4 +351,33 @@ describe('TrainingScene episodes', () => {
         expect(scene.tweens.getDelta).toBeUndefined();
         expect(last().result.info.simulationMode).toBe('realtime');
     });
+
+    it('repeats seeded initial angles while varying them across episodes', () => {
+        vi.stubGlobal('window', {
+            location: {
+                search: '?trainingAngleRange=90&trainingSeed=42&episodeSteps=1',
+            },
+        });
+        const { command, advance } = setup();
+        const angle = tanks.instances[0].args[2] as number;
+        expect(angle).toBeGreaterThanOrEqual(-90);
+        expect(angle).toBeLessThanOrEqual(90);
+        command({ type: 'action', action: 0 });
+        advance();
+        command({ type: 'reset' });
+        expect(tanks.instances[2].args[2]).not.toBe(angle);
+        Socket.instances = [];
+        setup();
+        expect(tanks.instances[4].args[2]).toBe(angle);
+    });
+
+    it.each([
+        'trainingAngleRange=181',
+        'trainingAngleRange=bad',
+        'trainingSeed=-1',
+        'trainingSeed=0.5',
+    ])('rejects invalid scenario configuration %s', (query) => {
+        vi.stubGlobal('window', { location: { search: `?${query}` } });
+        expect(() => setup()).toThrow();
+    });
 });
