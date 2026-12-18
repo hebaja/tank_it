@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createCapture } from './browser_capture.mjs';
 
 const url =
     process.argv[2] ?? 'http://127.0.0.1:5178/?training=1&episodeSteps=4';
@@ -119,18 +120,19 @@ try {
     await command('Page.enable');
     await command('Page.addScriptToEvaluateOnNewDocument', {
         source: `
-        window.__aiSmoke = { sent: [], received: [] };
+        window.__aiCapture = (${createCapture.toString()})(${Number(process.env.AI_OBSERVATION_SIZE ?? 6)},${Boolean(process.env.AI_TRACE_PATH)},${Number(process.env.AI_TRACE_LIMIT ?? 50000)});
+        window.__aiSmoke = window.__aiCapture.data;
         const OriginalSocket = window.WebSocket;
         window.WebSocket = class extends OriginalSocket {
             constructor(...args) {
                 super(...args);
                 if (String(args[0]).includes(':${Number(process.env.AI_SERVER_PORT ?? 8765)}')) {
                     window.__aiSocket = this;
-                    this.addEventListener('message', (event) => window.__aiSmoke.received.push(JSON.parse(event.data)));
+                    this.addEventListener('message', (event) => window.__aiCapture.received(JSON.parse(event.data)));
                 }
             }
             send(data) {
-                if (this === window.__aiSocket) window.__aiSmoke.sent.push(JSON.parse(data));
+                if (this === window.__aiSocket) window.__aiCapture.sent(JSON.parse(data));
                 super.send(data);
             }
         };
@@ -144,7 +146,7 @@ try {
         const evaluated = await command('Runtime.evaluate', {
             // Não transferir o histórico completo a cada consulta em treinos longos.
             expression:
-                'JSON.stringify({ stopped: window.__aiSmoke?.received.some(value => value.type === "stop") })',
+                'JSON.stringify({ stopped: window.__aiSmoke?.summary.stopped })',
             returnByValue: true,
         });
         const progress =
@@ -158,25 +160,19 @@ try {
     if (captured.result?.value) result = JSON.parse(captured.result.value);
     assert.deepEqual(errors, [], 'Browser exceptions');
     assert(
-        result?.received.some((value) => value.type === 'stop'),
+        result?.summary.stopped,
         `Run did not finish within ${maxSeconds} seconds`,
     );
-    const results = result.sent.filter((value) => value.type === 'step_result');
-    const resets = result.sent.filter((value) => value.type === 'reset');
-    assert(results.length > 0, 'No action results');
-    assert(
-        results.every(
-            (value) =>
-                value.result.observation.length ===
-                    Number(process.env.AI_OBSERVATION_SIZE ?? 6) &&
-                value.result.observation.every(Number.isFinite),
-        ),
-    );
-    assert(
-        resets.every((value) => value.step === 0 && value.result.reward === 0),
-    );
-    assert(result.sent.every((value, index) => value.requestId === index + 1));
+    const summary = result.summary;
+    assert(summary.steps > 0, 'No action results');
+    assert(summary.observationsValid, 'Invalid observations');
+    assert(summary.resetsValid, 'Invalid resets');
+    assert(summary.sequenceValid, 'Invalid request sequence');
     if (process.env.AI_TRACE_PATH) {
+        assert(
+            !summary.traceTruncated,
+            'Trace exceeded AI_TRACE_LIMIT; use a shorter evaluation',
+        );
         await writeFile(
             process.env.AI_TRACE_PATH,
             JSON.stringify(result, null, 2),
@@ -187,18 +183,10 @@ try {
         JSON.stringify(
             {
                 status: 'passed',
-                steps: results.length,
-                episodes: resets.length,
-                wins: results.filter(
-                    (value) =>
-                        value.result.endedByDestruction &&
-                        (value.result.info.outcome
-                            ? value.result.info.outcome === 'win'
-                            : value.result.reward > 0),
-                ).length,
-                timeouts: results.filter(
-                    (value) => value.result.timeLimitReached,
-                ).length,
+                steps: summary.steps,
+                episodes: summary.episodes,
+                wins: summary.wins,
+                timeouts: summary.timeouts,
                 errors,
             },
             null,

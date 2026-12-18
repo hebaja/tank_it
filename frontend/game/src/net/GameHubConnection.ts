@@ -29,6 +29,7 @@ export class GameHubConnection {
     private connectionId: string | null = null;
     private onRoomRejoinedCallback?: (payload: RoomJoinedPayload) => void;
     private lastJoin?: { roomId: string; color: string; mode: GameMode };
+    private connectionLost = new Set<() => void>();
 
     /**
      * @param accessTokenFactory Called on every (re)connect; the hub requires
@@ -52,6 +53,20 @@ export class GameHubConnection {
                 console.warn('[GameHubConnection] room rejoin failed', error);
             }
         });
+        this.conn.onreconnecting(this.notifyConnectionLost);
+        this.conn.onclose(this.notifyConnectionLost);
+    }
+
+    private notifyConnectionLost = () => {
+        this.connectionId = null;
+        for (const callback of this.connectionLost) callback();
+    };
+
+    onConnectionLost(callback: () => void): void {
+        this.connectionLost.add(callback);
+    }
+    offConnectionLost(callback: () => void): void {
+        this.connectionLost.delete(callback);
     }
 
     getConnectionId(): string | null {

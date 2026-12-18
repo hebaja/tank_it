@@ -1680,3 +1680,39 @@ a avaliação. Os 136 testes do jogo passaram após essa alteração.
 `ai/test_run_experiment.py` também foi alterado: o novo teste
 `test_curriculum_requires_a_valid_full_arena_interval` rejeita currículo fora da
 arena completa e intervalos inválidos antes de abrir processos.
+
+### 5.13 Execução longa, memória do verificador e perda de conexão
+
+O treino normal `full-v2-balanced-20261218` terminou os **1.000 episódios**:
+199.591 decisões, 199.336 novos updates (total 279.886), 228 vitórias durante
+exploração, 1.203,7 s. O servidor registrou `complete=true`, sem erros/cortes e
+salvou os pesos. **O comando externo não terminou com sucesso:** o coletor antigo
+do navegador excedeu 10 s ao final. Ele mantinha/devolvia todo o histórico,
+fazendo o volume da inspeção crescer junto com o treino. Isso é diferente de
+afirmar que os 1.000 episódios não rodaram ou que a rede já foi aprovada.
+
+| Arquivo                                                  | Situação nesta revisão | Funções/símbolos e propósito                                                                                                                                                                                                                                                                                                                                                   |
+| -------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ai/browser_capture.mjs`                                 | Novo                   | `createCapture` cria contadores/validações acumulados e cauda de apenas cinco mensagens por direção por padrão. `sent` verifica todas as observações/resets/sequência e soma resultados; `received` acompanha stop. `record` só retém histórico integral quando trace é explicitamente solicitado, com limite. Factory autocontida é injetada no Chrome, sem pacote adicional. |
+| `ai/browser_capture.test.mjs`                            | Novo                   | Três testes Node: 250 mil decisões com payload final <10 KB, erro antigo não apagado ao sair da cauda e limite explícito de trace.                                                                                                                                                                                                                                             |
+| `ai/browser_smoke.mjs`                                   | Alterado               | Injeta o coletor, consulta contadores e valida resumo, em vez de transferir todas as mensagens num treino normal. `AI_TRACE_PATH` mantém trace de avaliações; limite padrão de 50 mil registros por direção (`AI_TRACE_LIMIT`), com erro explícito se excedido. Não grava trace parcial como se fosse completo.                                                                |
+| `frontend/game/src/net/GameHubConnection.ts`             | Alterado               | `notifyConnectionLost` invalida ConnectionId em reconnecting/close e notifica callbacks locais; `onConnectionLost`/`offConnectionLost` pareiam consumidores. Não inventa recuperação de estado que o protocolo não oferece.                                                                                                                                                    |
+| `frontend/game/src/game/config/events.ts`                | Alterado               | Constante `NetworkLost`, sem função executável.                                                                                                                                                                                                                                                                                                                                |
+| `frontend/game/src/game/managers/NetworkManager.ts`      | Alterado               | `handleConnectionLost` converte a perda do transporte em evento da cena e remove callback no teardown.                                                                                                                                                                                                                                                                         |
+| `frontend/game/src/game/scenes/Game.ts`                  | Alterado               | `handleNetworkLost` limpa ações, revoga física dos bots locais, invalida lease local e pausa aquele cliente uma única vez, mostrando instrução em inglês. Impede que uma aba desconectada continue simulando bots como se ainda fosse a dona. Outros clientes continuam com a lease transferida pelo servidor.                                                                 |
+| `frontend/game/src/net/GameHubConnection.test.ts`        | Alterado               | Verifica invalidação e remoção de callback após perda.                                                                                                                                                                                                                                                                                                                         |
+| `frontend/game/src/game/managers/NetworkManager.test.ts` | Alterado               | Verifica encaminhamento e unsubscribe do mesmo callback.                                                                                                                                                                                                                                                                                                                       |
+| `frontend/game/src/game/scenes/Game.ai.test.ts`          | Alterado               | Verifica revogação local, limpeza e pausa idempotente sem trocar o humano por IA.                                                                                                                                                                                                                                                                                              |
+
+**Verificações:** os três testes Node e os 139 do jogo passaram, além de typecheck.
+`full-v2-capture-reset1000-20261218` completou **1.000 resets/decisões** no navegador
+com o coletor novo, sem erros. Seu limite era **um passo por episódio**: os 1.000
+cortes são intencionais e não medem competência ou derrotas. O teste unitário de
+250 mil registros verifica o limite de memória/payload que provocava o risco de
+escala. O trace de uma avaliação continua disponível quando explicitamente pedido.
+
+**Limite online explícito:** há transferência de bots após queda, mas não há
+resincronização completa de mapa/projéteis/partida em uma aba reconectada. Essa aba
+para e orienta voltar ao lobby, em vez de usar autoridade/estado obsoletos.
+Reconexão transparente exigiria um snapshot autoritativo adicional e não é
+simulada silenciosamente por JoinRoom. A lease protege bots; não é anticheat geral.

@@ -61,6 +61,7 @@ export class Game extends Scene {
     private neuralManager?: NeuralCombatManager;
     private aiColors = new Set<string>();
     private clientConnectionId?: string;
+    private networkLost = false;
 
     protected networkEnabled = true;
     protected presentationEnabled = true;
@@ -73,6 +74,7 @@ export class Game extends Scene {
 
     init() {
         this.isShuttingDown = false;
+        this.networkLost = false;
         this.musicTrack = SoundManager.pickMusicTrack();
     }
 
@@ -108,6 +110,7 @@ export class Game extends Scene {
 
         this.events.on(GameEvent.TankMoved, this.handleTankMoved, this);
         this.events.on(GameEvent.RoomJoined, this.handleRoomJoined, this);
+        this.events.on(GameEvent.NetworkLost, this.handleNetworkLost, this);
         this.events.on(
             GameEvent.BotRosterChanged,
             this.handleBotRosterChanged,
@@ -625,6 +628,7 @@ export class Game extends Scene {
         this.soundManager?.destroy();
         this.events.off(GameEvent.TankMoved, this.handleTankMoved, this);
         this.events.off(GameEvent.RoomJoined, this.handleRoomJoined, this);
+        this.events.off(GameEvent.NetworkLost, this.handleNetworkLost, this);
         this.events.off(
             GameEvent.BotRosterChanged,
             this.handleBotRosterChanged,
@@ -712,6 +716,11 @@ export class Game extends Scene {
                 angle,
             });
         });
+        this.linkEnemyTanks();
+    }
+
+    /** AI aims at the other side; link blue and red once both tanks exist. */
+    private linkEnemyTanks() {
         if (this.tankRoster.get(Color.blue) && this.tankRoster.get(Color.red)) {
             const blueTank = this.tankRoster.get(Color.blue)!;
             const redTank = this.tankRoster.get(Color.red)!;
@@ -872,6 +881,31 @@ export class Game extends Scene {
         tank.setControlMode(player.isAi ? 'external' : 'human');
     }
 
+    private handleNetworkLost = () => {
+        if (this.isShuttingDown || this.networkLost) return;
+        this.networkLost = true;
+        this.clientConnectionId = undefined;
+        this.neuralManager?.clear();
+        for (const color of this.aiColors) {
+            const tank = this.tankRoster.get(color);
+            if (tank?.active) tank.setLocallyControlled(false);
+        }
+        this.add
+            .text(
+                160,
+                420,
+                'Connection lost.\nReturn to the lobby to rejoin.',
+                {
+                    fontSize: '24px',
+                    color: '#ffffff',
+                    backgroundColor: '#8b0000',
+                },
+            )
+            .setScrollFactor(0)
+            .setDepth(10000);
+        this.scene.pause();
+    };
+
     private handleBotRosterChanged = (payload: BotRosterPayload) => {
         if (payload.roomId !== sessionConfig.roomId || !this.clientConnectionId)
             return;
@@ -913,6 +947,7 @@ export class Game extends Scene {
             isLocal,
         );
         this.tankRoster.set(color, tank);
+        this.linkEnemyTanks();
 
         return tank;
     }

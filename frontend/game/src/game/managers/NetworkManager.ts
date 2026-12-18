@@ -34,6 +34,7 @@ export class NetworkManager {
         );
         this.hub.onTankMoved(this.handleTankMoved);
         this.hub.onBotRosterChanged(this.handleBotRosterChanged);
+        this.hub.onConnectionLost(this.handleConnectionLost);
         this.hub.onMatchStarted(this.handleMatchStarted);
         this.hub.onDeathWallStep(this.handleDeathWallStep);
         this.hub.onBlockDestroyed(this.handleBlockDestroyed);
@@ -141,6 +142,8 @@ export class NetworkManager {
         this.scene.events.emit(GameEvent.TankMoved, payload);
     private handleBotRosterChanged = (payload: BotRosterPayload) =>
         this.scene.events.emit(GameEvent.BotRosterChanged, payload);
+    private handleConnectionLost = () =>
+        this.scene.events.emit(GameEvent.NetworkLost);
     private handleMatchEnd = (payload: MatchEndPayload) =>
         this.hub.sendMatchEnd(payload);
     private handleMatchStarted = (payload: MatchStartedPayload) =>
@@ -265,6 +268,7 @@ export class NetworkManager {
         );
         this.hub.offTankMoved(this.handleTankMoved);
         this.hub.offBotRosterChanged(this.handleBotRosterChanged);
+        this.hub.offConnectionLost(this.handleConnectionLost);
         this.hub.offPlayerJoined(this.handlePlayerJoined);
         this.hub.offMatchStarted(this.handleMatchStarted);
         this.hub.offDeathWallStep(this.handleDeathWallStep);
