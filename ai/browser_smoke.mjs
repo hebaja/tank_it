@@ -2,7 +2,7 @@
 // No extra npm dependencies; Node 22+ supplies fetch and WebSocket.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -165,6 +165,13 @@ try {
         resets.every((value) => value.step === 0 && value.result.reward === 0),
     );
     assert(result.sent.every((value, index) => value.requestId === index + 1));
+    if (process.env.AI_TRACE_PATH) {
+        await writeFile(
+            process.env.AI_TRACE_PATH,
+            JSON.stringify(result, null, 2),
+            { flag: 'wx' },
+        );
+    }
     console.log(
         JSON.stringify(
             {

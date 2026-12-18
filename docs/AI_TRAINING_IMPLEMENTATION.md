@@ -29,15 +29,16 @@ Os caminhos dos títulos são links relativos a este documento.
 
 ## Situação das etapas
 
-| Etapa | Conteúdo                                              | Situação  |
-| ----- | ----------------------------------------------------- | --------- |
-| 1.1   | Inventário, decisões e roteiro                        | Concluída |
-| 1.2   | Episódios, recompensa, estado final e reset no Phaser | Concluída |
-| 1.3   | Protocolo validado entre jogo e Python                | Concluída |
-| 2.1   | Replay buffer e atualização DQN                       | Concluída |
-| 2.2   | Treino, checkpoint e retomada dos pesos               | Concluída |
-| 3.1   | Avaliação sem aprendizado e comparação aleatória      | Concluída |
-| 3.2   | Testes integrados, comandos e evidências              | Concluída |
+| Etapa | Conteúdo                                              | Situação    |
+| ----- | ----------------------------------------------------- | ----------- |
+| 1.1   | Inventário, decisões e roteiro                        | Concluída   |
+| 1.2   | Episódios, recompensa, estado final e reset no Phaser | Concluída   |
+| 1.3   | Protocolo validado entre jogo e Python                | Concluída   |
+| 2.1   | Replay buffer e atualização DQN                       | Concluída   |
+| 2.2   | Treino, checkpoint e retomada dos pesos               | Concluída   |
+| 3.1   | Avaliação sem aprendizado e comparação aleatória      | Concluída   |
+| 3.2   | Testes integrados, comandos e evidências              | Concluída   |
+| 4     | Treino acompanhado, comparação e roteiro de estudo    | Em execução |
 
 ## 1.1 Inventário e decisões
 
@@ -172,7 +173,8 @@ do jogo enviado ao navegador:
 | Callbacks `beforeEach/afterEach`    | Isolam relógio, globais e mocks entre testes; impedem que um cenário contamine o seguinte.                                                                            |
 
 Os callbacks de `it`/`it.each` não têm nomes de função próprios. Estas são as
-famílias de verificação, totalizando **13 casos**, incluindo os parametrizados:
+famílias da entrega 1.2, totalizando **13 casos**, incluindo os parametrizados.
+Os testes acrescentados depois estão descritos na etapa 4:
 
 | Verificação                               | Por que existe                                                                                     |
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------- |
@@ -770,6 +772,48 @@ essas vitórias à otimização dos pesos. Decisão: manter esse teste como refe
 e acrescentar variação controlada da orientação inicial, sem mover o alvo nem
 adicionar recompensas artificiais.
 
+#### 4.3.2 Primeiro treino: cenário alinhado original
+
+Diretório: `ai/runs/overnight-train-v1-20261218/`. Agente novo, seed 42,
+configuração DQN padrão, 500 episódios, limite 300, modo acelerado, ângulo fixo.
+
+- 500 episódios concluídos: 466 vitórias e 34 cortes; retorno médio 46,6.
+- 27.118 transições e 26.863 atualizações; média 54,236 passos por episódio.
+- Checkpoint final em `checkpoint.pt`; smoke terminou com `stop`, sem exceções.
+
+**Interpretação:** a rotina completa aprende numericamente e persiste o estado,
+mas não demonstra melhoria de desempenho sobre a rede inicial que já fazia
+100% nesse cenário. A taxa do treino inclui decisões aleatórias por epsilon;
+não deve ser comparada como se fosse uma avaliação gulosa sem exploração.
+
+#### 4.3.3 Referência com orientação inicial variada
+
+Diretório: `ai/runs/overnight-initial-angles90-20261218/`. Mesmo checkpoint inicial,
+30 episódios gulosos, amplitude ±90°, seed de cenário 2026, limite 300 e modo
+acelerado. Resultado: **0/30 vitórias**, retorno médio 0, 300 passos médios e zero
+updates. Isso mostra que o 100% da referência alinhada não se transfere para a
+tarefa de corrigir a mira. Há espaço real para aprendizado nessa nova referência.
+
+O treino seguinte usa agente novo (não o checkpoint alinhado), seed da rede e
+cenário 42, amplitude ±90°, learning rate 0.0003 e epsilon decaindo em 50.000
+decisões. A redução da taxa e a exploração mais longa são hipóteses experimentais,
+não valores apresentados como ótimos. A avaliação posterior usará seed 2026,
+não a sequência de orientações usada no treino.
+
+#### 4.3.4 Verificação física entre modos
+
+Arquivo: `ai/runs/overnight-environment-check-20261218.json`. A fixture de 75
+ações passou nos dois modos, sem exceção e com reset limpo. Nos dois, a munição
+entrou em recarga no passo 15 e o movimento inicial mudou `dy` em 0,009375.
+A recarga ficou pronta no passo 59 em tempo real e no 65 no modo de 60 Hz fixos.
+
+**Por que não são o mesmo passo?** A janela de 100 ms é encerrada num frame;
+o tempo real pode acumular mais de 100 ms por decisão. Já os frames sintéticos
+repetem um delta fixo. A recarga acompanha o relógio de simulação nos dois casos,
+mas o número de decisões até completar 5 s pode mudar. Isso é uma limitação de
+transferência entre modos, não uma promessa de equivalência determinística.
+É por isso que o modelo final também precisa ser avaliado em tempo real.
+
 ### 4.4 Adaptação do cenário: aprender a corrigir a mira
 
 **Alterado:** [`frontend/game/src/game/scenes/TrainingScene.ts`](../frontend/game/src/game/scenes/TrainingScene.ts).
@@ -852,6 +896,12 @@ substitui o runner nem o modelo. Vite/preview precisam estar iniciados.
 Callbacks novos para `SIGINT`/`SIGTERM` fecham a conexão de depuração e o navegador
 filho antes de sair. Isso evita deixar Chrome órfão se o experimento for interrompido.
 
+Opcionalmente, `AI_TRACE_PATH=ai/runs/nome-do-trace.json` grava as mensagens
+completas do experimento ao concluir. O bloco de gravação fica no script principal,
+sem nova função; usa criação exclusiva e falha se o arquivo já existir. Serve para
+revisar ações/sensores concretos depois do treino, não para alimentar o replay
+automaticamente. Evitar traces extensos quando somente o resumo for necessário.
+
 **Criado:** [`ai/test_run_experiment.py`](../ai/test_run_experiment.py), classe
 `ExperimentTests`. Seus métodos novos são:
 
@@ -889,6 +939,22 @@ trechos consecutivos da sequência de ângulos, não os mesmos ângulos pareados
 Não é necessário ler tudo de uma vez. Siga a ordem abaixo e tente responder a
 pergunta de cada linha antes de ir para a próxima:
 
+Antes, confira os **seis sensores na ordem real** de `Tank.getObservation`:
+
+| Índice | Valor              | Como interpretar                                                                                                     |
+| ------ | ------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| 0      | `angle`            | Ângulo do corpo dividido por 180. É orientação, não distância.                                                       |
+| 1      | `dx`               | `(inimigo.x - agente.x) / largura_do_mundo`; sinal indica o lado horizontal do inimigo.                              |
+| 2      | `dy`               | `(inimigo.y - agente.y) / altura_do_mundo`; no canvas, Y aumenta para baixo.                                         |
+| 3      | `canFire`          | 1 quando pode atirar, 0 durante recarga. Não informa a quantidade de munição restante.                               |
+| 4      | `isSlow`           | 1 quando está lento; fica 0 neste cenário sem óleo.                                                                  |
+| 5      | `deltaAngle / 180` | Diferença angular pelo caminho curto entre canhão e inimigo. Positivo pede correção à direita; negativo, à esquerda. |
+
+As seis saídas correspondem a `0 = parado`, `1 = frente`, `2 = ré`,
+`3 = esquerda`, `4 = direita`, `5 = tiro`. Os valores Q podem ser negativos;
+o índice do maior é a ação gulosa. `reset` e `stop` são comandos da sessão,
+**não** dois neurônios extras nem ações que a rede escolhe.
+
 | Ordem | Arquivo/função                                                          | O que você deve conseguir explicar                                                                                                                 |
 | ----- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1     | `experience.py`: `Experience`; `contracts.ts`: `StepResult`             | Qual a diferença entre resultado de uma ação e experiência completa? O resultado não carrega sozinho o estado anterior e a ação enviada.           |
@@ -925,6 +991,10 @@ medições de antes/depois fazem parte da entrega, não são um detalhe opcional
 `ai/replay_buffer.py`, `ai/agent.py`, `ai/test_agent.py`, `ai/requirements.txt`, `ai/session.py`,
 `ai/runner.py`, `ai/train.py`, `ai/evaluate.py`, `ai/test_session.py`, `ai/browser_smoke.mjs`.
 
+**Criados na etapa 4:** `ai/check_environment.py`, `ai/test_runner.py`,
+`ai/run_experiment.py`, `ai/test_run_experiment.py`. Os pesos, JSONL, resumos e logs
+de experimentos ficam em `ai/runs/`, ignorado pelo Git; não são arquivos-fonte novos.
+
 **Alterados:** `.gitignore`, `ai/server.py`, `ai/test_model.py`,
 `frontend/game/src/game/contracts.ts`, `frontend/game/src/game/scenes/TrainingScene.ts`,
 `frontend/game/src/game/scenes/TrainingScene.test.ts`, `frontend/game/src/game/objects/Projectile.ts`,
@@ -944,3 +1014,6 @@ sem alteração nesta task. O detalhamento por etapa acima explica cada arquivo 
 - Revisão documental posterior: detalhamento por etapa, arquivo e função, com
   distinção entre símbolos novos, alterados e reutilizados. Não modifica o código
   nem representa uma nova execução dos experimentos registrados acima.
+- `ba0301e`: aceleração opcional com orçamento de frames e testes, início da etapa 4.
+- `b424982`: orientações iniciais por seed, diagnóstico físico e metadados de execução.
+- `43829da`: espera de readiness, comando de experimento limitado e testes da coordenação.
