@@ -11,6 +11,13 @@ internal sealed class RecordingGameClient : IGameClient
     public List<PlayerDisconnectedDto> PlayerDisconnects { get; } = [];
     public List<PlayerDisconnectedDto> PlayerReconnects { get; } = [];
     public List<LobbyDto> LobbyUpdates { get; } = [];
+    public List<BotRosterDto> BotRosters { get; } = [];
+
+    public Task BotRosterChanged(BotRosterDto payload)
+    {
+        BotRosters.Add(payload);
+        return Task.CompletedTask;
+    }
     public List<MatchStartedDto> MatchStarts { get; } = [];
     public List<ChampionshipMatchInfoDto> MatchEnds { get; } = [];
     public List<ChampionshipFinishDto> ChampionshipFinishes { get; } = [];

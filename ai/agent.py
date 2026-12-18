@@ -16,6 +16,10 @@ from replay_buffer import ReplayBuffer
 
 @dataclass(frozen=True)
 class DQNConfig:
+    observation_size: int = 6
+    hidden_size: int = 32
+    demonstration_steps: int = 0
+    imitation_weight: float = 0.0
     gamma: float = 0.99
     learning_rate: float = 0.001
     batch_size: int = 64
@@ -28,6 +32,10 @@ class DQNConfig:
     seed: int = 42
 
     def __post_init__(self):
+        if self.observation_size not in (6, 36) or self.hidden_size not in (32, 64):
+            raise ValueError("Unsupported observation or hidden layer size")
+        if type(self.demonstration_steps) is not int or self.demonstration_steps < 0 or not math.isfinite(self.imitation_weight) or self.imitation_weight < 0:
+            raise ValueError("Invalid demonstration configuration")
         for name in ('batch_size', 'replay_capacity', 'learning_starts', 'target_update_every', 'epsilon_decay_steps'):
             if type(getattr(self, name)) is not int or getattr(self, name) < 1:
                 raise ValueError(f"{name} must be a positive integer")
@@ -45,8 +53,8 @@ class DQNAgent:
         self.random = random.Random(self.config.seed)
         with torch.random.fork_rng():
             torch.manual_seed(self.config.seed)
-            self.policy = TankBrain()
-            self.target = TankBrain()
+            self.policy = TankBrain(self.config.observation_size, self.config.hidden_size)
+            self.target = TankBrain(self.config.observation_size, self.config.hidden_size)
         self.target.load_state_dict(self.policy.state_dict())
         self.target.eval()
         self.target.requires_grad_(False)
@@ -58,7 +66,7 @@ class DQNAgent:
 
     @property
     def epsilon(self):
-        fraction = min(1.0, self.decisions / self.config.epsilon_decay_steps)
+        fraction = min(1.0, max(0, self.decisions-self.config.demonstration_steps) / self.config.epsilon_decay_steps)
         return self.config.epsilon_start + fraction * (self.config.epsilon_end - self.config.epsilon_start)
 
     def select_action(self, observation, explore=False):
@@ -88,9 +96,14 @@ class DQNAgent:
         rewards = torch.tensor([item.reward for item in batch], dtype=torch.float32)
         next_states = torch.tensor([item.next_state for item in batch], dtype=torch.float32)
         terminated = torch.tensor([item.endedByDestruction for item in batch], dtype=torch.bool)
-        estimates = self.policy(states).gather(1, actions).squeeze(1)
+        values = self.policy(states)
+        estimates = values.gather(1, actions).squeeze(1)
         expected = self.targets(rewards, next_states, terminated)
         loss = self.loss_function(estimates, expected)
+        labeled = [i for i,item in enumerate(batch) if item.teacher_action is not None]
+        if labeled and self.config.imitation_weight:
+            labels = torch.tensor([batch[i].teacher_action for i in labeled],dtype=torch.int64)
+            loss = loss + self.config.imitation_weight * nn.functional.cross_entropy(values[labeled],labels)
         if not torch.isfinite(loss):
             raise ValueError("Training loss is not finite")
         self.optimizer.zero_grad(set_to_none=True)
@@ -106,7 +119,7 @@ class DQNAgent:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
-            'format_version': 1, 'architecture': [6, 32, 32, 6],
+            'format_version': 1, 'architecture': [self.config.observation_size, self.config.hidden_size, self.config.hidden_size, 6],
             'config': asdict(self.config), 'policy': self.policy.state_dict(),
             'target': self.target.state_dict(), 'optimizer': self.optimizer.state_dict(),
             'decisions': self.decisions, 'updates': self.updates,
@@ -124,9 +137,11 @@ class DQNAgent:
     def load(cls, path):
         # Never use weights_only=False for checkpoints supplied by third parties.
         payload = torch.load(path, map_location='cpu', weights_only=True)
-        if payload.get('format_version') != 1 or payload.get('architecture') != [6, 32, 32, 6]:
+        if payload.get('format_version') != 1:
             raise ValueError("Incompatible checkpoint format or architecture")
         agent = cls(DQNConfig(**payload['config']))
+        if payload.get('architecture') != [agent.config.observation_size,agent.config.hidden_size,agent.config.hidden_size,6]:
+            raise ValueError("Incompatible checkpoint format or architecture")
         agent.policy.load_state_dict(payload['policy'])
         agent.target.load_state_dict(payload['target'])
         agent.optimizer.load_state_dict(payload['optimizer'])

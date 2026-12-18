@@ -4,7 +4,7 @@ Atualizado em: 18/12/2026.
 
 ## Objetivo e limites
 
-Completar o treino local DQN em PyTorch sobre o Phaser real, sem depender do
+**Escopo inicial (etapas 1–4):** completar o treino local DQN em PyTorch sobre o Phaser real, sem depender do
 backend C#, SignalR ou banco. Arquitetura preservada: **6 → 32 → 32 → 6**.
 O primeiro cenário usa agente azul e alvo vermelho **parado**, nos pontos do mapa,
 sem paredes internas, óleo ou barris. Não representa ainda um adversário competitivo.
@@ -14,7 +14,14 @@ Este arquivo registra o que mudou, onde e por quê, no estilo do roteiro do radi
 Cada entrega relevante inclui código, testes, atualização deste registro e commit.
 Mensagens de erro e logs de execução são em inglês; explicações são em português.
 
-## Panorama final do treinamento — leia primeiro
+**Escopo ampliado por solicitação de 18/12 (etapa 5, em andamento):** levar a rede
+ao mapa completo e à partida normal, com 2–4 tanques, obstáculos destrutíveis e
+indestrutíveis, barris, óleo, projéteis e fechamento da arena. O sucesso contra alvo
+parado não aprova essa entrega. A nova arquitetura é versionada separadamente:
+`combat-v1`, **36 → 64 → 64 → 6**. Os checkpoints antigos continuam válidos apenas
+para o cenário antigo. Esta seção será atualizada com evidências, não com previsões.
+
+## Panorama do treinamento inicial — leia primeiro
 
 - **Entregue:** treino e avaliação do duelo azul/vermelho, alvo parado e posições
   fixas, com variação da orientação inicial. Não é ainda a IA do jogo completo.
@@ -42,16 +49,17 @@ Os caminhos dos títulos são links relativos a este documento.
 
 ## Situação das etapas
 
-| Etapa | Conteúdo                                              | Situação  |
-| ----- | ----------------------------------------------------- | --------- |
-| 1.1   | Inventário, decisões e roteiro                        | Concluída |
-| 1.2   | Episódios, recompensa, estado final e reset no Phaser | Concluída |
-| 1.3   | Protocolo validado entre jogo e Python                | Concluída |
-| 2.1   | Replay buffer e atualização DQN                       | Concluída |
-| 2.2   | Treino, checkpoint e retomada dos pesos               | Concluída |
-| 3.1   | Avaliação sem aprendizado e comparação aleatória      | Concluída |
-| 3.2   | Testes integrados, comandos e evidências              | Concluída |
-| 4     | Treino acompanhado, comparação e roteiro de estudo    | Concluída |
+| Etapa | Conteúdo                                                             | Situação     |
+| ----- | -------------------------------------------------------------------- | ------------ |
+| 1.1   | Inventário, decisões e roteiro                                       | Concluída    |
+| 1.2   | Episódios, recompensa, estado final e reset no Phaser                | Concluída    |
+| 1.3   | Protocolo validado entre jogo e Python                               | Concluída    |
+| 2.1   | Replay buffer e atualização DQN                                      | Concluída    |
+| 2.2   | Treino, checkpoint e retomada dos pesos                              | Concluída    |
+| 3.1   | Avaliação sem aprendizado e comparação aleatória                     | Concluída    |
+| 3.2   | Testes integrados, comandos e evidências                             | Concluída    |
+| 4     | Treino acompanhado, comparação e roteiro de estudo                   | Concluída    |
+| 5     | Arena completa, currículo, inferência no navegador e bots na partida | Em andamento |
 
 ## 1.1 Inventário e decisões
 
@@ -1219,3 +1227,129 @@ sem alteração nesta task. O detalhamento por etapa acima explica cada arquivo 
 - `b79105b`: trace opcional de avaliação, referências iniciais e roteiro de estudo.
 - Fechamento da etapa 4: resultados das corridas completas, comparação pareada,
   evidência em tempo real, instruções de uso e validação final neste documento.
+
+## 5. Jogo completo — implementação em andamento
+
+### 5.1 O que muda e o que significa “pronta”
+
+O resultado da etapa 4 era específico: mirar e destruir um alvo imóvel. Nesta etapa
+o ambiente reutiliza a física de `Game`, em vez de retirar suas dificuldades.
+Os critérios de saída são: concluir partidas com 2–4 participantes nos quatro
+spawns; comparar a rede congelada com referências aleatória e programada em seeds
+separadas do treino; verificar sensores de óleo/projéteis/fechamento; testar
+inferência real no navegador; integrar bots ao campeonato sem tirar o controle
+humano e sem duas conexões controlarem o mesmo bot. Taxas de vitória serão
+publicadas com denominador e adversário. Executar sem erro não basta.
+
+**Mudança de abordagem, explícita:** o controlador final é uma MLP alimentada por
+sensores e um planejador de rota. O planejador calcula um próximo ponto pelo mapa
+atual; não escolhe ações do tanque. O treino usa demonstrações programadas como
+aquecimento e rótulos auxiliares junto à perda DQN. Isso não é descoberta de toda
+a estratégia do zero. Avaliação e inferência publicada não podem chamar o
+demonstrador como fallback. Se o artefato não carregar, o bot deve parar com erro
+em inglês, em vez de fingir que uma regra programada é uma rede treinada.
+
+### 5.2 Arena compartilhada, sensores e músculos
+
+| Arquivo                                               | Situação | Funções/símbolos e por que existem                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `frontend/game/src/game/scenes/Game.ts`               | Alterado | `constructor(key)` permite reutilizar a cena com outra chave. `createMap`, `createGroups`, `createManagers`, `createBarrels`, `createCollisions`, `collectSpawnPoints` e `ensureTank` ficam protegidos para a subclasse usar as mesmas regras. `onCombatEvent` e `onTankEliminated` são pontos de medição, chamados antes da destruição. `readCombatWorld` produz uma fotografia de tanques, velocidades, munição, projéteis, óleo, células e fechamento. `destroyBarrel` verifica a geração da arena antes de criar óleo atrasado, impedindo vazamento entre rounds. Flags de rede/apresentação removem dependências de SignalR/áudio apenas no treino.                  |
+| `frontend/game/src/game/scenes/FullArenaScene.ts`     | Novo     | `create` valida parâmetros e monta o mundo herdado. `random` e `resetRound` sorteiam barris, participantes e agente de forma reproduzível, restaurando paredes e munição. `connect`, `send`, `receive`, `result` e o relógio acelerado implementam o protocolo de ações. `finishAction`/`publishStep` publicam depois da física. `update` mantém movimento, adversários e fechamento. `onCombatEvent` mede acerto/interceptação/barril; `onTankEliminated` captura estado terminal e vitória/derrota. `handleLocalMatchEnd` apresenta o vencedor no modo prática. `stop`/`disconnect` cancelam timers e socket. Adversários programados só pertencem ao treino/benchmark. |
+| `frontend/game/src/game/ai/combat.ts`                 | Novo     | `COMBAT_SCHEMA` e `COMBAT_FEATURES` fixam o contrato versionado e a ordem das 36 entradas. `cellAt` consulta ocupação. `raycast` mede seis direções contra obstáculos atuais. `lineOfSight` distingue alvo visível de alvo atrás da parede. `waypoint` faz busca de custo mínimo, evita paredes duras/zona letal e penaliza óleo/blocos destrutíveis. `observeCombat` reúne geometria, munição, alvo mais próximo, projétil inimigo, óleo, caminho e zona segura; valida dimensão e finitude. `demonstrationAction` escolhe ações apenas para demonstrações e referência programada, nunca para substituir a política publicada.                                          |
+| `frontend/game/src/game/ai/CombatMotor.ts`            | Novo     | `set` aplica rotação/tiro uma vez e guarda a ação. `update` sustenta somente frente/ré entre decisões e abandona objetos destruídos ou sem autoridade local. `clear` interrompe ações no reset/transferência. Janela de 50 ms; rotação de 6° (3° no óleo). Evita que diferenças na quantidade de frames mudem o giro aprendido.                                                                                                                                                                                                                                                                                                                                           |
+| `frontend/game/src/game/objects/Tank.ts`              | Alterado | Controle padrão volta a `human`; `setControlMode` habilita `external` explicitamente. `update` não zera a velocidade externa nem lê o teclado para bots. `setLocallyControlled` transfere autoridade física e interrompe velocidade anterior. `getAmmoFraction`, `canShoot`, `getIsSlow` expõem sensores sem acessar campos privados. O antigo `aiControl` continua separado e não é o modelo publicado.                                                                                                                                                                                                                                                                  |
+| `frontend/game/src/game/objects/AmmoGauge.ts`         | Alterado | `getAmmoFraction` expõe munição normalizada, sem acoplar o sensor aos detalhes do HUD.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `frontend/game/src/game/systems/SpeedSystem.ts`       | Alterado | `getOilPositions` expõe cópias das posições das poças ativas.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `frontend/game/src/game/managers/DeathWallManager.ts` | Alterado | `getStep` permite ao sensor conhecer o fechamento sem modificar suas regras.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `frontend/game/src/game/main.ts`                      | Alterado | `StartFullArenaGame` registra `FullArenaScene` com a configuração Phaser existente.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `frontend/game/src/main.ts`                           | Alterado | Roteamento por `fullTraining=1` ou `practice=1`; o cenário legado continua em `training=1`, e a partida normal mantém `Game`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `frontend/game/src/game/ai/combat.test.ts`            | Novo     | Testes de dimensão/finitude, raycast atualizado após destruição, rota ao redor de parede, tiros/zona segura e pulsos/sustentação do motor.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `frontend/game/src/game/objects/Tank.test.ts`         | Alterado | Seleção explícita do controlador programado no teste legado, sem presumir que todo tanque nasce como IA.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+
+As 36 entradas estão listadas no código em `COMBAT_FEATURES`. Ângulos usam seno e
+cosseno para evitar a descontinuidade entre -180° e +180°. O tiro adversário é
+descrito por posição e velocidade; o tanque não recebe conhecimento de tiros
+futuros. Óleo usa sua posição atual; raycasts são recalculados depois de destruições.
+`firePhase` distribui disparos no tempo, sem alterar recarga ou munição reais.
+
+### 5.3 Treino com demonstrações e compatibilidade
+
+| Arquivo                | Situação | Funções/símbolos e por que existem                                                                                                                                                                                                                                                                                                                                                                   |
+| ---------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ai/model.py`          | Alterado | `TankBrain.__init__` aceita tamanhos de entrada/camada oculta. Padrão antigo 6/32 preservado; combate usa 36/64, total de 6.918 parâmetros. `forward` mantém duas ReLU e saída linear de seis valores.                                                                                                                                                                                               |
+| `ai/experience.py`     | Alterado | `Experience.teacher_action` guarda o rótulo opcional do demonstrador naquela observação, não a ação escolhida depois. Dataclass continua aceitando experiências antigas.                                                                                                                                                                                                                             |
+| `ai/replay_buffer.py`  | Alterado | `ReplayBuffer.push` copia também o rótulo auxiliar para evitar perdê-lo na amostragem.                                                                                                                                                                                                                                                                                                               |
+| `ai/protocol.py`       | Alterado | Validação de observação admite 6 ou 36 números finitos; a sessão confere qual dimensão está autorizada para o checkpoint.                                                                                                                                                                                                                                                                            |
+| `ai/agent.py`          | Alterado | `DQNConfig` valida arquitetura, duração da demonstração e peso auxiliar. `DQNAgent` cria as redes corretas; `epsilon` só decai após o aquecimento. `learn` combina Huber TD e entropia cruzada dos rótulos disponíveis, usando o mesmo backward/Adam/clipping. `save`/`load` registram e conferem arquitetura, sem converter silenciosamente pesos antigos.                                          |
+| `ai/session.py`        | Alterado | Valida `combat-v1` e `teacherAction`; guarda rótulo junto à ação pendente. Na fase inicial de treino executa o demonstrador; depois usa epsilon-greedy. Avaliação nunca usa o rótulo para agir. Classificação de vitória usa `info.outcome`, não o sinal da recompensa: é possível receber recompensas e perder. Contador de demonstrações/identificação da fase foi adicionado para novas corridas. |
+| `ai/runner.py`         | Alterado | Parser/configuração expõem dimensão, camada oculta, passos demonstrados e peso de imitação. Retomada usa a configuração gravada no checkpoint.                                                                                                                                                                                                                                                       |
+| `ai/run_experiment.py` | Alterado | Coordena `--full`, `--players`, `--opponent`, demonstrações e arquitetura, prepara URL e mantém limites de tempo/readiness. Cenário antigo não é convertido implicitamente.                                                                                                                                                                                                                          |
+| `ai/browser_smoke.mjs` | Alterado | Confere dimensão configurada, preserva trace e conta vitórias pelo desfecho explícito. Correção importante: recompensa positiva intermediária não é vitória.                                                                                                                                                                                                                                         |
+| `ai/test_combat.py`    | Novo     | Confere arquitetura/checkpoint, demonstrações só no treino, atualização por rótulos, rejeição de schema incompatível e derrota com retorno positivo.                                                                                                                                                                                                                                                 |
+
+**Recompensas de combate:** acerto que destrói tanque = +10 +50; receber tiro =
+-10 e ser destruído = -50; interceptar projétil inimigo = +3; destruir barril a
+menos de 160 px de um inimigo = +5; entrada no óleo = -1; ação de movimento
+bloqueada = -0,5 por decisão. Destruição pelo fechamento também é terminal.
+O mundo continua após morrerem outros participantes, até restar um vencedor.
+
+**Execuções em andamento:** `full-teacher-smoke-20261218` verificou transporte e
+colisões em cinco episódios, com versão intermediária do motor (100 ms/3°).
+Não é medida do modelo final; o resumo antigo do browser contava recompensas
+positivas como vitórias, enquanto `episodes.jsonl` já identifica os desfechos.
+`full-curriculum-duel-20261218` usa motor definitivo 50 ms/6°, dois participantes,
+adversário misto, 30 mil decisões demonstradas e treino DQN + imitação de peso 2.
+O processo foi iniciado antes do novo contador `demonstrations_used`: seu rótulo
+de política diz epsilon-greedy inclusive durante o aquecimento. Os parâmetros do
+comando/metadados, não esse rótulo antigo, identificam a configuração executada.
+
+### 5.4 Inferência publicada e integração de autoridade — em andamento
+
+| Arquivo                                                  | Situação | Funções/símbolos e por que existem                                                                                                                                                                                                                                                                                     |
+| -------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ai/export_model.py`                                     | Novo     | `export_policy` exige arquitetura de combate, exporta pesos/bias, schema, ordem dos sensores, músculos e casos de paridade calculados em PyTorch; grava JSON atomicamente. `main` carrega checkpoint confiável e recebe destino. Exportação não treina.                                                                |
+| `frontend/game/src/game/ai/NeuralPolicy.ts`              | Novo     | Construtor valida schema/arquitetura/dimensões/pesos finitos; `values` reproduz Linear → ReLU → Linear → ReLU → Linear; `action` retorna argmax. `loadCombatPolicy` carrega e valida o artefato com cache e verifica paridade PyTorch/JavaScript. Não contém demonstrador.                                             |
+| `frontend/game/src/game/ai/NeuralCombatManager.ts`       | Novo     | `update` carrega política e decide a cada 50 ms somente para bots locais autorizados; sustenta movimento pelo motor. `clear` limpa ações na troca de round/autoridade; `destroy` impede carregamento tardio e encerra ações. Falha de carregamento para bots, sem fallback programado.                                 |
+| `frontend/game/src/game/scenes/Game.ts`                  | Alterado | `configurePlayer` distingue humano, bot local autorizado e bot remoto; `handleBotRosterChanged` atualiza autoridade; `update` executa apenas bots da lista oficial. `handleRoomJoined` e `handleMatchStarted` usam esse mesmo contrato. Eventos de destruição pela parede consideram qualquer tanque local autorizado. |
+| `frontend/game/src/net/contracts.ts`                     | Alterado | `PlayerInfo` adiciona `isAi`/`controllerConnectionId`; `BotRosterPayload` contém roster oficial. Apenas tipos, sem funções executáveis.                                                                                                                                                                                |
+| `frontend/game/src/net/GameHubConnection.ts`             | Alterado | `claimBotControl` solicita registro da conexão de jogo; `onBotRosterChanged`/`offBotRosterChanged` registram/removem o recebimento do roster.                                                                                                                                                                          |
+| `frontend/game/src/game/managers/NetworkManager.ts`      | Alterado | Após JoinRoom solicita lease antes de emitir RoomJoined; encaminha mudanças do roster e limpa listeners em `destroy`.                                                                                                                                                                                                  |
+| `frontend/game/src/game/config/events.ts`                | Alterado | Constante `BotRosterChanged` liga o roster do transporte à cena; não define funções.                                                                                                                                                                                                                                   |
+| `frontend/game/src/game/managers/NetworkManager.test.ts` | Alterado | Mock atualizado para o contrato de autoridade; testes de encaminhamento/limpeza serão complementados junto da integração.                                                                                                                                                                                              |
+
+O bot não ganha acesso a outra cor por escolher um número de ação. A conexão de
+jogo recebe uma lease do servidor, exclusiva por sala; lobby não se registra
+como controlador. A implementação C# e seus testes serão detalhados na próxima
+entrega desta etapa. Esta proteção é específica de bots e **não transforma a
+física client-authoritative existente em um servidor anticheat autoritativo**.
+
+**Estado de validação:** testes anteriores passaram (30 Python, 117 do jogo e
+167 C#); alterações mais recentes de inferência/integração ainda estão sendo
+validadas. Nenhum modelo de combate foi publicado como aprovado até aqui.
+
+#### 5.4.1 Contrato C# da autoridade
+
+| Arquivo                                                       | Situação | Funções/símbolos e por que existem                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `backend/src/TankIt.Api/Hubs/Dtos/BotRosterDto.cs`            | Novo     | DTO `RoomId`/`Players` transporta a lista oficial; sem funções.                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `backend/src/TankIt.Api/Hubs/Dtos/PlayerInfo.cs`              | Alterado | `IsAi` e `ControllerConnectionId` distinguem participante virtual da conexão humana autorizada; sem funções novas.                                                                                                                                                                                                                                                                                                                                                                       |
+| `backend/src/TankIt.Api/Hubs/IGameClient.cs`                  | Alterado | Assinatura `BotRosterChanged` adiciona o evento tipado de atualização.                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `backend/src/TankIt.Api/Services/RoomService.cs`              | Alterado | `RegisterGameClient` registra uma conexão de jogo, não a aba do lobby. `RefreshBotController` mantém uma única lease e escolhe sucessor registrado quando necessário. `ControlsBots` consulta autoridade. `GetRoomPlayers` acrescenta participantes IA do campeonato com lease atual, sem inventar usuários no banco. `TrackLeave`/`EvictRoomAsync` limpam registros e transferem/revogam autoridade.                                                                                    |
+| `backend/src/TankIt.Api/Hubs/GameHub.cs`                      | Alterado | `RequireRoomMember` impede gerência externa; `AddBot`/`RemoveBot` alteram apenas vagas livres antes da primeira partida e persistem participantes `IsAi`, sem `UserId`; `ClaimBotControl` registra a conexão e publica roster. `ValidateBotActor` bloqueia movimento/disparo de bot por conexão não autorizada. `BotRoster` monta o DTO. `JoinRoom` compartilha o lock de participantes com AddBot para não assumir cor de IA. `LeaveRoom`/`OnDisconnectedAsync` publicam transferência. |
+| `backend/tests/TankIt.Api.Tests/Fakes/RecordingGameClient.cs` | Alterado | `BotRosterChanged` grava eventos para testes; não controla o jogo.                                                                                                                                                                                                                                                                                                                                                                                                                       |
+
+Não há migração de banco: `IsAi`/usuário opcional já existem nos participantes de
+campeonato/partida. As novas funções usam esse modelo, sem criar uma tabela de
+experiências para o replay, que continua local em RAM. Testes dedicados da lease
+e do fluxo real SignalR serão registrados na entrega seguinte.
+
+#### 5.4.2 Verificação do primeiro bloco
+
+Passaram 31 testes Python (incluindo exportação/paridade), 121 testes TypeScript,
+typecheck e ESLint dos arquivos novos/alterados. Os testes C# existentes passaram
+167/167 antes do ajuste final de atomicidade de JoinRoom. Um teste de transporte
+foi ajustado de identidade de objeto para igualdade de conteúdo: o roster oficial
+agora produz um DTO novo, e não reutiliza a referência do JoinRoom original.
+`NeuralPolicy.test.ts` testa saída linear negativa/ReLU/argmax e rejeição de
+sensor/músculo/peso inválido; `main.test.ts` confere roteamento explícito de prática
+e arena completa. Ainda não é a aprovação de desempenho do modelo em treino.

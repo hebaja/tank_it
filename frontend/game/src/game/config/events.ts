@@ -15,6 +15,7 @@ export const GameEvent = {
     TankMove: 'tankMove',
     TankMoved: 'tankMoved',
     RoomJoined: 'roomJoined',
+    BotRosterChanged: 'bot_roster_changed',
     DeathWallStep: 'death_wall_step',
     BlockDestroy: 'block_destroy',
     BlockDestroyed: 'block_destroyed',

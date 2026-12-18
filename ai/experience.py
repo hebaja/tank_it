@@ -9,3 +9,4 @@ class Experience:
     next_state: list[float]
     endedByDestruction: bool
     timeLimitReached: bool
+    teacher_action: int | None = None

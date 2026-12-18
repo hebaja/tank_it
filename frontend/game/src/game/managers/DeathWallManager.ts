@@ -91,6 +91,10 @@ export class DeathWallManager {
         );
     }
 
+    getStep(): number {
+        return this.step;
+    }
+
     private catchUp(step: number) {
         for (let ring = 0; ring < Math.min(step, DEATH_WALL_RINGS); ring++)
             this.forEachRingTile(ring, (tile) => this.markDestroyed(tile));

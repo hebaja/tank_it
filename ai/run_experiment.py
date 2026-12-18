@@ -19,11 +19,16 @@ def parser():
     result.add_argument('--angle-range', type=float, default=0)
     result.add_argument('--scenario-seed', type=int, default=42)
     result.add_argument('--seed', type=int, default=42)
-    result.add_argument('--episode-steps', type=int, default=300)
+    result.add_argument('--episode-steps', type=int)
     result.add_argument('--learning-rate', type=float, default=0.001)
     result.add_argument('--epsilon-decay-steps', type=int, default=10000)
     result.add_argument('--game-url', default='http://127.0.0.1:5179/')
     result.add_argument('--realtime', action='store_true')
+    result.add_argument('--full', action='store_true')
+    result.add_argument('--players', type=int, choices=[2,3,4], default=4)
+    result.add_argument('--opponent', choices=['random','scripted','mixed'], default='scripted')
+    result.add_argument('--demonstration-steps', type=int, default=0)
+    result.add_argument('--imitation-weight', type=float, default=0)
     result.add_argument('--timeout-seconds', type=int, default=900)
     return result
 
@@ -56,6 +61,10 @@ async def run(args):
                  '--epsilon-decay-steps', str(args.epsilon_decay_steps)]
     if args.checkpoint:
         arguments += ['--checkpoint', args.checkpoint]
+    if args.full:
+        arguments += ['--observation-size','36','--hidden-size','64',
+                      '--demonstration-steps',str(args.demonstration_steps),
+                      '--imitation-weight',str(args.imitation_weight)]
     server = await asyncio.create_subprocess_exec(
         *arguments, cwd=root, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
     browser = None
@@ -64,11 +73,12 @@ async def run(args):
         await asyncio.wait_for(wait_ready(server), timeout=120)
         logging = asyncio.create_task(relay(server))
         query = urlencode({'training': 1, 'trainingFast': 0 if args.realtime else 1,
+                           'fullTraining': 1 if args.full else 0, 'players': args.players, 'opponent':args.opponent,
                            'trainingAngleRange': args.angle_range, 'trainingSeed': args.scenario_seed,
-                           'episodeSteps': args.episode_steps})
+                           'episodeSteps': args.episode_steps or (1800 if args.full else 300)})
         browser = await asyncio.create_subprocess_exec(
             'node', 'ai/browser_smoke.mjs', args.game_url + '?' + query, cwd=root,
-            env={**os.environ, 'AI_MAX_SECONDS': str(args.timeout_seconds)})
+            env={**os.environ, 'AI_MAX_SECONDS': str(args.timeout_seconds), 'AI_OBSERVATION_SIZE':'36' if args.full else '6'})
         codes = await asyncio.wait_for(
             asyncio.gather(server.wait(), browser.wait()), timeout=args.timeout_seconds + 20)
         await logging

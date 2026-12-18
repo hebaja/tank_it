@@ -5,6 +5,7 @@ import { gameAuth, sessionConfig } from '../../net/sessionConfig';
 import type {
     BarrelDestroyPayload,
     BlockDestroyPayload,
+    BotRosterPayload,
     ChampionshipFinishedPayload,
     DeathWallStepPayload,
     MatchEndPayload,
@@ -32,6 +33,7 @@ export class NetworkManager {
             gameAuth.getAccessToken(),
         );
         this.hub.onTankMoved(this.handleTankMoved);
+        this.hub.onBotRosterChanged(this.handleBotRosterChanged);
         this.hub.onMatchStarted(this.handleMatchStarted);
         this.hub.onDeathWallStep(this.handleDeathWallStep);
         this.hub.onBlockDestroyed(this.handleBlockDestroyed);
@@ -115,7 +117,11 @@ export class NetworkManager {
                     sessionConfig.seatTransferToken,
                 ),
             )
-            .then((dto) => {
+            .then(async (dto) => {
+                const roster = await this.hub.claimBotControl(
+                    sessionConfig.roomId,
+                );
+                dto = { ...dto, players: roster.players };
                 this.scene.events.emit(GameEvent.RoomJoined, dto);
                 return dto;
             })
@@ -133,6 +139,8 @@ export class NetworkManager {
         this.hub.sendTankMove(payload);
     private handleTankMoved = (payload: TankMovedPayload) =>
         this.scene.events.emit(GameEvent.TankMoved, payload);
+    private handleBotRosterChanged = (payload: BotRosterPayload) =>
+        this.scene.events.emit(GameEvent.BotRosterChanged, payload);
     private handleMatchEnd = (payload: MatchEndPayload) =>
         this.hub.sendMatchEnd(payload);
     private handleMatchStarted = (payload: MatchStartedPayload) =>
@@ -256,6 +264,8 @@ export class NetworkManager {
             this,
         );
         this.hub.offTankMoved(this.handleTankMoved);
+        this.hub.offBotRosterChanged(this.handleBotRosterChanged);
+        this.hub.offPlayerJoined(this.handlePlayerJoined);
         this.hub.offMatchStarted(this.handleMatchStarted);
         this.hub.offDeathWallStep(this.handleDeathWallStep);
         this.hub.offBarrelDestroyed(this.handleBarrelDestroyed);

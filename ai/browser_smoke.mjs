@@ -157,7 +157,8 @@ try {
     assert(
         results.every(
             (value) =>
-                value.result.observation.length === 6 &&
+                value.result.observation.length ===
+                    Number(process.env.AI_OBSERVATION_SIZE ?? 6) &&
                 value.result.observation.every(Number.isFinite),
         ),
     );
@@ -178,7 +179,13 @@ try {
                 status: 'passed',
                 steps: results.length,
                 episodes: resets.length,
-                wins: results.filter((value) => value.result.reward > 0).length,
+                wins: results.filter(
+                    (value) =>
+                        value.result.endedByDestruction &&
+                        (value.result.info.outcome
+                            ? value.result.info.outcome === 'win'
+                            : value.result.reward > 0),
+                ).length,
                 timeouts: results.filter(
                     (value) => value.result.timeLimitReached,
                 ).length,

@@ -5,8 +5,8 @@ from dataclasses import dataclass
 
 
 def observation(value):
-    if not isinstance(value, list) or len(value) != 6:
-        raise ValueError("Observation must contain six numbers")
+    if not isinstance(value, list) or len(value) not in (6, 36):
+        raise ValueError("Observation must contain six or 36 numbers")
     if any(type(item) not in (int, float) or not math.isfinite(item) for item in value):
         raise ValueError("Observation must contain finite numbers")
     return [float(item) for item in value]

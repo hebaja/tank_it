@@ -170,6 +170,10 @@ export class AmmoGauge extends GameObjects.Container {
         return this.canFire;
     }
 
+    getAmmoFraction(): number {
+        return this.counter / HUD.initialAmmo;
+    }
+
     recharge() {
         this.recharging = true;
         if (this.alarmTween) this.alarmTween.stop();

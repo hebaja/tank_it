@@ -1,10 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const starts = vi.hoisted(() => ({ normal: vi.fn(), training: vi.fn() }));
+const starts = vi.hoisted(() => ({
+    normal: vi.fn(),
+    training: vi.fn(),
+    full: vi.fn(),
+}));
 
 vi.mock('./game/main', () => ({
     default: starts.normal,
     StartTrainingGame: starts.training,
+    StartFullArenaGame: starts.full,
 }));
 
 afterEach(() => {
@@ -14,6 +19,17 @@ afterEach(() => {
 });
 
 describe('standalone game entry', () => {
+    it.each(['?fullTraining=1', '?practice=1'])(
+        'opens the full arena explicitly (%s)',
+        async (search) => {
+            vi.stubGlobal('window', { location: { search } });
+            await import('./main');
+            expect(starts.full).toHaveBeenCalledExactlyOnceWith(
+                'game-container',
+            );
+            expect(starts.normal).not.toHaveBeenCalled();
+        },
+    );
     it('keeps the normal game as the default', async () => {
         vi.stubGlobal('window', { location: { search: '' } });
         await import('./main');

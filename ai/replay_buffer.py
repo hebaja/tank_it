@@ -17,7 +17,8 @@ class ReplayBuffer:
         # Copy mutable sensors so callers cannot rewrite recorded history.
         self.items.append(Experience(list(experience.state), experience.action,
                                      experience.reward, list(experience.next_state),
-                                     experience.endedByDestruction, experience.timeLimitReached))
+                                     experience.endedByDestruction, experience.timeLimitReached,
+                                     experience.teacher_action))
 
     def sample(self, size: int):
         if size < 1 or size > len(self.items):

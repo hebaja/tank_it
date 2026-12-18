@@ -43,7 +43,7 @@ export class Tank extends Physics.Arcade.Sprite {
     private lastSentY = 0;
     private lastSentAngle = 0;
     private sequence = 0;
-    private controlMode: 'human' | 'ai' = 'human';
+    private controlMode: 'human' | 'ai' | 'external' = 'human';
     private enemyTank: Tank | null = null;
     private nextAiShotAt: number = 0;
     private accumulatedReward: number = 0;
@@ -136,12 +136,12 @@ export class Tank extends Physics.Arcade.Sprite {
         this.setVelocity(velocity.x, velocity.y);
     }
 
-    turnLeft() {
-        this.angle -= this.turnSpeed;
+    turnLeft(turnSpeed = this.turnSpeed) {
+        this.angle -= turnSpeed;
     }
 
-    turnRight() {
-        this.angle += this.turnSpeed;
+    turnRight(turnSpeed = this.turnSpeed) {
+        this.angle += turnSpeed;
     }
 
     addReward(value: number) {
@@ -161,7 +161,7 @@ export class Tank extends Physics.Arcade.Sprite {
         return !this.active || enemyDestroyed;
     }
 
-    applyAction(action: number) {
+    applyAction(action: number, turnSpeed = this.turnSpeed) {
         switch (action) {
             case 0:
                 this.setVelocity(0, 0);
@@ -173,10 +173,10 @@ export class Tank extends Physics.Arcade.Sprite {
                 this.moveBackward();
                 break;
             case 3:
-                this.turnLeft();
+                this.turnLeft(turnSpeed);
                 break;
             case 4:
-                this.turnRight();
+                this.turnRight(turnSpeed);
                 break;
             case 5:
                 this.fire();
@@ -184,19 +184,22 @@ export class Tank extends Physics.Arcade.Sprite {
         }
     }
 
-    humanControl(isMoving: boolean) {
-        const turnBoost = isMoving ? 1 : 0;
+    humanControl(isMoving = false) {
+        const turnSpeed = isMoving ? this.turnSpeed + 1 : this.turnSpeed;
         if (this.controls.A.isDown || this.controls.LEFT.isDown) {
-            this.angle -= this.turnSpeed + turnBoost;
+            this.applyAction(3, turnSpeed);
         }
         if (this.controls.D.isDown || this.controls.RIGHT.isDown) {
-            this.angle += this.turnSpeed + turnBoost;
+            this.applyAction(4, turnSpeed);
         }
         if (this.controls.S.isDown || this.controls.DOWN.isDown) {
             this.applyAction(2);
         }
         if (this.controls.W.isDown || this.controls.UP.isDown) {
             this.applyAction(1);
+        }
+        if (Input.Keyboard.JustDown(this.controls.SPACE)) {
+            this.applyAction(5);
         }
     }
 
@@ -217,6 +220,30 @@ export class Tank extends Physics.Arcade.Sprite {
 
     setEnemyTank(enemyTank: Tank) {
         this.enemyTank = enemyTank;
+    }
+
+    setControlMode(mode: 'human' | 'ai' | 'external') {
+        this.controlMode = mode;
+    }
+
+    getAmmoFraction(): number {
+        return this.ammoGauge.getAmmoFraction();
+    }
+
+    canShoot(): boolean {
+        return this.ammoGauge.getCanFire();
+    }
+
+    getIsSlow(): boolean {
+        return this.isSlow;
+    }
+
+    setLocallyControlled(value: boolean) {
+        this.setVelocity(0, 0);
+        this.isLocal = value;
+        const body = this.body as Phaser.Physics.Arcade.Body;
+        body.setImmovable(!value);
+        body.pushable = value;
     }
 
     getObservation(
@@ -243,7 +270,8 @@ export class Tank extends Physics.Arcade.Sprite {
         const isMoving =
             this.body?.velocity.x !== 0 || this.body?.velocity.y !== 0;
 
-        if (this.body) this.setVelocity(0, 0);
+        if (this.body && this.controlMode !== 'external')
+            this.setVelocity(0, 0);
         if (this.isSlow) {
             this.turnSpeed = GAME_CONFIG.tank.turnSpeedSlow;
             this.speed = GAME_CONFIG.tank.speedSlow;
@@ -259,14 +287,6 @@ export class Tank extends Physics.Arcade.Sprite {
                 this.aiControl();
             }
             this.maybeSendTankMove();
-
-            // Fire after the move is sent so the projectile's sequence matches HEAD ordering.
-            if (
-                this.controlMode === 'human' &&
-                Input.Keyboard.JustDown(this.controls.SPACE)
-            ) {
-                this.fire();
-            }
         } else {
             this.applyRemoteState();
         }

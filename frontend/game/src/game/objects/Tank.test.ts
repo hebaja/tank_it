@@ -211,6 +211,7 @@ function createScene(
         },
         physics: {
             add: { existing: vi.fn() },
+            world: { bounds: { width: 1000, height: 1000 } },
             velocityFromAngle: vi.fn((angle: number, speed: number) => ({
                 x: angle,
                 y: speed,
@@ -421,6 +422,82 @@ describe('Tank', () => {
                 sequence: 0,
             }),
         );
+    });
+
+    it('keeps arrow-key controls and the moving turn boost in human mode', () => {
+        const { tank, scene } = createTank(true);
+        const keys = vi.mocked(scene.input.keyboard!.addKeys).mock.results[0]
+            .value as {
+            LEFT: { isDown: boolean };
+            UP: { isDown: boolean };
+        };
+        keys.LEFT.isDown = true;
+        keys.UP.isDown = true;
+        tank.body!.velocity.x = 10;
+        Object.assign(tank, { controlMode: 'human' });
+
+        tank.update();
+
+        expect(tank.angle).toBe(87);
+        expect(scene.physics.velocityFromAngle).toHaveBeenCalledWith(177, 150);
+    });
+
+    it('keeps keyboard input separate from AI control', () => {
+        const { tank, scene } = createTank(true);
+        const keys = vi.mocked(scene.input.keyboard!.addKeys).mock.results[0]
+            .value as { A: { isDown: boolean } };
+        keys.A.isDown = true;
+
+        tank.setControlMode('ai');
+        tank.update();
+
+        expect(tank.angle).toBe(90);
+        expect(scene.physics.velocityFromAngle).not.toHaveBeenCalled();
+    });
+
+    it('preserves normalized observations and the shortest aiming angle', () => {
+        const { tank } = createTank(true);
+        const enemy = createTank(false).tank;
+        enemy.y = 500;
+
+        expect(tank.getObservation(enemy)).toEqual([0.5, 0, 0.3, 1, 0, -0.5]);
+
+        tank.angle = 180;
+        enemy.x = 400;
+        enemy.y = 200;
+        expect(tank.getObservation(enemy)).toEqual([1, 0.3, 0, 1, 0, 0.5]);
+    });
+
+    it('consumes accumulated rewards only once', () => {
+        const { tank } = createTank(true);
+        tank.addReward(50);
+        tank.addReward(-10);
+
+        expect(tank.consumeReward()).toBe(40);
+        expect(tank.consumeReward()).toBe(0);
+    });
+
+    it('spaces aligned AI shots and stops acting when the enemy is destroyed', () => {
+        const { tank, scene } = createTank(true);
+        const enemy = createTank(false).tank;
+        tank.angle = 0;
+        enemy.y = 500;
+        tank.setEnemyTank(enemy);
+        const fire = vi.spyOn(tank, 'fire').mockImplementation(() => {});
+
+        tank.aiControl();
+        tank.aiControl();
+        expect(fire).toHaveBeenCalledTimes(1);
+
+        (scene.time as unknown as { now: number }).now = 300;
+        tank.aiControl();
+        expect(fire).toHaveBeenCalledTimes(2);
+        expect(tank.isEpisodeDone()).toBe(false);
+
+        enemy.destroy();
+        tank.aiControl();
+        expect(fire).toHaveBeenCalledTimes(2);
+        expect(tank.isEpisodeDone()).toBe(true);
     });
 
     it('applies the latest received state to remote tanks during update', () => {

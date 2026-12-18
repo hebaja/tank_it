@@ -7,4 +7,6 @@ public sealed class PlayerInfo
     public Guid UserId { get; init; }
     public string Username { get; init; } = "";
     public bool IsConnected { get; set; } = true;
+    public bool IsAi { get; init; }
+    public string? ControllerConnectionId { get; init; }
 }

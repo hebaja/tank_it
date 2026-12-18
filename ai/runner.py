@@ -29,6 +29,10 @@ def parser(mode):
     result.add_argument('--learning-starts', type=int, default=256)
     result.add_argument('--learning-rate', type=float, default=0.001)
     result.add_argument('--epsilon-decay-steps', type=int, default=10000)
+    result.add_argument('--observation-size', type=int, default=6)
+    result.add_argument('--hidden-size', type=int, default=32)
+    result.add_argument('--demonstration-steps', type=int, default=0)
+    result.add_argument('--imitation-weight', type=float, default=0)
     result.add_argument('--connect-timeout', type=float, default=120)
     result.add_argument('--message-timeout', type=float, default=60)
     return result
@@ -48,7 +52,9 @@ async def run(mode, args):
     torch.set_num_threads(1)
     agent = DQNAgent.load(args.checkpoint) if args.checkpoint else DQNAgent(DQNConfig(
         seed=args.seed, batch_size=args.batch_size, learning_starts=args.learning_starts,
-        learning_rate=args.learning_rate, epsilon_decay_steps=args.epsilon_decay_steps))
+        learning_rate=args.learning_rate, epsilon_decay_steps=args.epsilon_decay_steps,
+        observation_size=args.observation_size, hidden_size=args.hidden_size,
+        demonstration_steps=args.demonstration_steps, imitation_weight=args.imitation_weight))
     directory = args.run_dir or Path('ai/runs') / (datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + uuid4().hex[:8])
     directory.mkdir(parents=True, exist_ok=False)
     metrics = directory / 'episodes.jsonl'

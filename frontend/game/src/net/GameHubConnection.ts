@@ -2,6 +2,7 @@ import * as signalR from '@microsoft/signalr';
 import type {
     BarrelDestroyPayload,
     BlockDestroyPayload,
+    BotRosterPayload,
     ChampionshipFinishedPayload,
     DeathWallStepPayload,
     GameMode,
@@ -90,6 +91,18 @@ export class GameHubConnection {
     }
     async leaveRoom(roomId: string, champId?: string): Promise<void> {
         await this.conn.invoke('LeaveRoom', roomId, champId ?? '');
+    }
+
+    claimBotControl(roomId: string): Promise<BotRosterPayload> {
+        return this.conn.invoke('ClaimBotControl', roomId);
+    }
+
+    onBotRosterChanged(cb: (p: BotRosterPayload) => void): void {
+        this.conn.on('BotRosterChanged', cb);
+    }
+
+    offBotRosterChanged(cb: (p: BotRosterPayload) => void): void {
+        this.conn.off('BotRosterChanged', cb);
     }
 
     async finishChampionship(roomId: string): Promise<void> {

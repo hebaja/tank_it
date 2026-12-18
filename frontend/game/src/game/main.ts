@@ -2,6 +2,7 @@ import { Game as MainGame } from './scenes/Game';
 import { AUTO, Game, Scale, Types } from 'phaser';
 import { Overlay } from './scenes/Overlay';
 import { TrainingScene } from './scenes/TrainingScene';
+import { FullArenaScene } from './scenes/FullArenaScene';
 import { configureSession, SessionConfig } from '../net/sessionConfig';
 
 // Find out more information about the Game Config at:
@@ -35,5 +36,8 @@ const StartGame = (parent: string, session: Partial<SessionConfig> = {}) => {
 // Entrada isolada: não inicia Game, Overlay ou os managers multiplayer.
 export const StartTrainingGame = (parent: string) =>
     new Game({ ...config, parent, scene: [TrainingScene] });
+
+export const StartFullArenaGame = (parent: string) =>
+    new Game({ ...config, parent, scene: [FullArenaScene] });
 
 export default StartGame;

@@ -31,6 +31,8 @@ public sealed class RoomService(
     private readonly ConcurrentDictionary<string, HashSet<string>> _members = new();
     private readonly ConcurrentDictionary<string, long> _roomCreatedAt = new();
     private readonly ConcurrentDictionary<string, PlayerInfo> _players = new();
+    private readonly ConcurrentDictionary<(string RoomId, string ConnectionId), byte> _gameClients = new();
+    private readonly ConcurrentDictionary<string, string> _botControllers = new();
     private readonly DeathWallService _deathWall = deathWall;
     private readonly ChampionshipService _championships = championships;
     private readonly MatchTankStateService _matchTankState = matchTankState;
@@ -191,7 +193,11 @@ public sealed class RoomService(
         _deathWall.Stop(roomId);
 
         foreach (var connId in connections)
+        {
             _players.TryRemove(connId, out _);
+            _gameClients.TryRemove((roomId, connId), out _);
+        }
+        _botControllers.TryRemove(roomId, out _);
 
         // Soft-delete the series: mark it completed in the DB, then drop the hot
         // in-memory state so a later join in this room starts a fresh one. A live
@@ -219,6 +225,8 @@ public sealed class RoomService(
 
     public async Task TrackLeave(string roomId, string connectionId)
     {
+        _gameClients.TryRemove((roomId, connectionId), out _);
+
         if (!_members.TryGetValue(roomId, out var set))
         {
             _players.TryRemove(connectionId, out _);
@@ -232,6 +240,7 @@ public sealed class RoomService(
             wasMember = set.Remove(connectionId);
             empty = set.Count == 0;
         }
+        RefreshBotController(roomId);
 
         // TrackDisconnect walks every room; only the rooms this connection was
         // in may drop its player record.
@@ -283,7 +292,50 @@ public sealed class RoomService(
                     players.Add(info);
             }
         }
+        if (_championships.TryGetByRoomId(roomId, out var championship) && championship is not null)
+        {
+            _botControllers.TryGetValue(roomId, out var controller);
+            lock (championship)
+            {
+                players.AddRange(championship.Participants.Where(p => p.IsAi).Select(p => new PlayerInfo
+                {
+                    ConnectionId = $"ai:{p.TankColor}",
+                    Color = p.TankColor,
+                    Username = p.Username ?? "Tank AI",
+                    IsAi = true,
+                    ControllerConnectionId = controller,
+                }));
+            }
+        }
         return [.. players];
+    }
+
+    public void RegisterGameClient(string roomId, string connectionId)
+    {
+        _gameClients[(roomId, connectionId)] = 0;
+        RefreshBotController(roomId);
+    }
+
+    public bool ControlsBots(string roomId, string connectionId)
+        => _botControllers.TryGetValue(roomId, out var controller) && controller == connectionId;
+
+    private void RefreshBotController(string roomId)
+    {
+        if (!_members.TryGetValue(roomId, out var connections))
+        {
+            _botControllers.TryRemove(roomId, out _);
+            return;
+        }
+        lock (connections)
+        {
+            if (_botControllers.TryGetValue(roomId, out var current)
+                && connections.Contains(current) && _gameClients.ContainsKey((roomId, current)))
+                return;
+            var next = connections.Where(c => _gameClients.ContainsKey((roomId, c)))
+                .OrderBy(c => c, StringComparer.Ordinal).FirstOrDefault();
+            if (next is null) _botControllers.TryRemove(roomId, out _);
+            else _botControllers[roomId] = next;
+        }
     }
 
     public string[] GetRoomIdsForConnection(string connectionId)
