@@ -280,6 +280,7 @@ export class Tank extends Physics.Arcade.Sprite {
     }
 
     update() {
+        if (!this.active || !this.scene) return;
         const isMoving =
             this.body?.velocity.x !== 0 || this.body?.velocity.y !== 0;
 
@@ -368,6 +369,7 @@ export class Tank extends Physics.Arcade.Sprite {
     }
 
     fire(payload?: ProjectilePayload) {
+        if (!this.active || !this.scene) return;
         if (!this.ammoGauge.getCanFire()) {
             this.scene.events.emit(GameEvent.ProjectileFireFail, {
                 roomId: sessionConfig.roomId,
@@ -380,6 +382,7 @@ export class Tank extends Physics.Arcade.Sprite {
     }
 
     spawnProjectile(payload?: ProjectilePayload) {
+        if (!this.active || !this.scene) return;
         const projectileId = payload
             ? payload.projectileId
             : crypto.randomUUID();

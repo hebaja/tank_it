@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { NeuralPolicy, type PolicyArtifact } from './NeuralPolicy';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+    loadCombatPolicy,
+    NeuralPolicy,
+    type PolicyArtifact,
+} from './NeuralPolicy';
 import { COMBAT_FEATURES, COMBAT_SCHEMA } from './combat';
 
 function artifact(): PolicyArtifact {
@@ -24,6 +28,26 @@ function artifact(): PolicyArtifact {
 }
 
 describe('released neural policy', () => {
+    afterEach(() => vi.unstubAllGlobals());
+    it('requires valid PyTorch parity data and never accepts missing/NaN outputs', async () => {
+        vi.stubGlobal('document', { baseURI: 'http://localhost/' });
+        const data = artifact();
+        const fetch = vi.fn(async () => ({ ok: true, json: async () => data }));
+        vi.stubGlobal('fetch', fetch);
+        await expect(loadCombatPolicy()).rejects.toThrow('missing parity');
+        data.parityCases = Array.from({ length: 3 }, () => ({
+            observation: Array(36).fill(0),
+            values: Array(6).fill(NaN),
+        }));
+        await expect(loadCombatPolicy()).rejects.toThrow('invalid parity');
+        data.parityCases.forEach((test) => {
+            test.values = Array(6).fill(0);
+        });
+        const policy = await loadCombatPolicy();
+        expect(policy.action(Array(36).fill(0))).toBe(0);
+        await loadCombatPolicy();
+        expect(fetch).toHaveBeenCalledTimes(3);
+    });
     it('reproduces dense layers, hidden ReLU and a linear output before argmax', () => {
         const data = artifact();
         data.layers[0].weights[0][0] = 2;

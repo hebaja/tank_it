@@ -65,6 +65,7 @@ export class Game extends Scene {
     protected networkEnabled = true;
     protected presentationEnabled = true;
     protected arenaGeneration = 0;
+    protected combatStartedAt = 0;
 
     constructor(key = 'Game') {
         super(key);
@@ -505,7 +506,7 @@ export class Game extends Scene {
             rows,
             cells,
             deathStep,
-            time: this.time.now,
+            time: this.time.now - this.combatStartedAt,
             oils: this.speedSystem.getOilPositions(),
             tanks: this.tankGroup
                 .getChildren()
@@ -723,6 +724,7 @@ export class Game extends Scene {
         this.tankRoster.get(payload.playerId)?.receiveRemoteState(payload);
 
     private handleRoomJoined = (payload: RoomJoinedPayload) => {
+        this.combatStartedAt = this.time.now;
         this.clientConnectionId = payload.connectionId;
         this.barrelPos = payload.randomBarrelPositions;
         this.championshipId = payload.championshipId;
@@ -920,6 +922,7 @@ export class Game extends Scene {
         this.arenaGeneration++;
         this.neuralManager?.clear();
         this.aiColors.clear();
+        this.combatStartedAt = this.time.now;
         this.matchManager.reset();
 
         this.scene.resume();

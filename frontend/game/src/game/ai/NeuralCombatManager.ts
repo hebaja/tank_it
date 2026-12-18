@@ -12,6 +12,7 @@ export class NeuralCombatManager {
     private failed = false;
     private lastDecision = -Infinity;
     private destroyed = false;
+    private failureNotice?: Phaser.GameObjects.Text;
 
     constructor(
         private scene: Scene,
@@ -30,7 +31,21 @@ export class NeuralCombatManager {
                         if (!this.destroyed) this.policy = policy;
                     })
                     .catch((error) => {
+                        if (this.destroyed) return;
                         this.failed = true;
+                        this.failureNotice = this.scene.add
+                            .text(
+                                160,
+                                420,
+                                'AI model unavailable. Bots were stopped.\nReload after checking the model file.',
+                                {
+                                    fontSize: '20px',
+                                    color: '#ffffff',
+                                    backgroundColor: '#8b0000',
+                                },
+                            )
+                            .setScrollFactor(0)
+                            .setDepth(10000);
                         console.error(
                             '[AI] Neural policy unavailable; bots were stopped.',
                             error,
@@ -58,5 +73,6 @@ export class NeuralCombatManager {
     destroy() {
         this.destroyed = true;
         this.clear();
+        this.failureNotice?.destroy();
     }
 }

@@ -1480,3 +1480,40 @@ adversários mistos, seed do cenário 73 e da rede 7, 25 mil decisões demonstra
 peso de imitação 4, learning rate 0,0005, decaimento epsilon 25 mil, limite de
 1.200 episódios/2.400 s. Esta é uma hipótese em teste; não se atribui ganho antes
 da avaliação congelada. O artefato público v1 intermediário é arquivado nos runs.
+
+### 5.8 Robustez de execução e diagnóstico de comportamento
+
+Uma avaliação inicial v2 (`full-v2-eval-warm-20261218`) abortou após seis episódios
+com `Cannot read properties of undefined (reading 'tweens')`. Seus resultados
+**não são uma avaliação completa**. Duas repetições curtas de dez episódios não
+reproduziram o erro. Portanto, não é correto afirmar que uma causa exata foi
+provada só pelo texto da exceção. A inspeção identificou um caminho vulnerável:
+callback de HUD já copiado pelo emitter pode executar após sua destruição naquele
+mesmo frame. Foi protegido e coberto por regressão; a avaliação longa será repetida.
+
+Também se observou que o relógio absoluto do Phaser alterava a fase de disparo na
+abertura entre duas execuções com a mesma seed. Spawns/barris eram iguais, mas
+isso não tornava as partidas idênticas. A fase agora usa tempo decorrido do round.
+Não se promete determinismo bit a bit da física; seeds especificam o cenário.
+
+| Arquivo                                            | Situação nesta revisão | Funções/símbolos e por que existem/mudaram                                                                                                                                                                                       |
+| -------------------------------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `frontend/game/src/game/objects/AmmoGauge.ts`      | Alterado               | `consumeGauge`, `recharge`, `update` e callback do alarme ignoram objetos sem cena/inativos; cleanup do listener não basta se o emitter já copiou a lista naquele frame.                                                         |
+| `frontend/game/src/game/objects/AmmoGauge.test.ts` | Alterado               | Fake destroy espelha perda da cena; regressão chama update/tiro/recarga após destruição e exige ausência de tween/erro.                                                                                                          |
+| `frontend/game/src/game/objects/Tank.ts`           | Alterado               | `update`, `fire`, `spawnProjectile` ignoram tanque destruído, inclusive pacote remoto atrasado.                                                                                                                                  |
+| `frontend/game/src/game/scenes/Game.ts`            | Alterado               | `combatStartedAt`, inicializado na entrada/início do round, faz `readCombatWorld` publicar tempo de round, não uptime da cena.                                                                                                   |
+| `frontend/game/src/game/scenes/FullArenaScene.ts`  | Alterado               | `resetRound` inicializa o mesmo relógio; chamadas de pause só ocorrem quando a cena está ativa, evitando avisos de “non-running Scene”. Erros de comandos incluem stack e são reportados antes do fechamento.                    |
+| `ai/run_experiment.py`                             | Alterado               | `wait_successful` acompanha ambos os filhos e falha assim que qualquer um sair com erro; `finally` ainda limpa todos. Antes, gather podia esperar o browser até o timeout mesmo depois de o servidor ter falhado.                |
+| `ai/test_run_experiment.py`                        | Alterado               | Regressão combina servidor que falha com browser que nunca acaba e exige falha imediata/limpeza das tarefas.                                                                                                                     |
+| `ai/browser_smoke.mjs`                             | Alterado               | Coleta/imprime também console.error, não apenas exceções não tratadas; falhas capturadas pela cena deixam evidência antes do encerramento.                                                                                       |
+| `frontend/game/src/game/ai/NeuralPolicy.ts`        | Alterado               | Loader exige casos de paridade e saídas finitas com dimensão seis, compara valores **e argmax**. NaN não pode passar silenciosamente por uma comparação numérica.                                                                |
+| `frontend/game/src/game/ai/NeuralPolicy.test.ts`   | Alterado               | Rejeita ausência/NaN da paridade, valida recarga após falha e cache após sucesso.                                                                                                                                                |
+| `frontend/game/src/game/ai/NeuralCombatManager.ts` | Alterado               | Falha de carregamento mostra aviso em inglês na tela; `destroy` remove aviso e o catch ignora resolução tardia de uma cena destruída. Continua sem fallback programado.                                                          |
+| `ai/analyze_trace.py`                              | Novo                   | `analyze` alinha cada resposta à observação correspondente pelo requestId e mede distribuição de ações/acerto por rótulo do demonstrador; `main` lê trace e imprime relatório. É diagnóstico, não treino e nem prova de vitória. |
+| `ai/test_trace_analysis.py`                        | Novo                   | Confere alinhamento antes da ação e rejeita comandos inválidos/sem observação.                                                                                                                                                   |
+
+Até essa revisão passaram 34 testes Python e 130 do jogo; os testes novos de
+análise serão executados junto da próxima verificação. O treino v2 principal usa
+bundle de produção estável; edições de fonte não alteram uma arena em andamento.
+Avaliações em dev não devem coexistir com edições/HMR desses arquivos: as próximas
+corridas serão iniciadas depois dos commits e mantidas sem alterações de frontend.

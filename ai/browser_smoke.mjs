@@ -85,6 +85,16 @@ try {
                     message.params.exceptionDetails.text,
             );
         }
+        if (
+            message.method === 'Runtime.consoleAPICalled' &&
+            message.params.type === 'error'
+        ) {
+            const description = message.params.args
+                .map((arg) => arg.description ?? arg.value)
+                .join(' ');
+            errors.push(description);
+            console.error(description);
+        }
     };
     command = (method, params = {}) =>
         new Promise((resolve, reject) => {

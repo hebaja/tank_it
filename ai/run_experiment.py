@@ -53,6 +53,22 @@ async def relay(process):
         print(line.decode().rstrip(), flush=True)
 
 
+async def wait_successful(processes):
+    """A failed server/browser must terminate the experiment promptly."""
+    pending={asyncio.create_task(process.wait()) for process in processes}
+    try:
+        while pending:
+            done,pending=await asyncio.wait(pending,return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                code=task.result()
+                if code != 0:
+                    raise RuntimeError(f'Experiment child exited with code {code}')
+    finally:
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending,return_exceptions=True)
+
+
 async def run(args):
     if args.timeout_seconds < 1:
         raise ValueError('Experiment timeout must be positive')
@@ -86,11 +102,8 @@ async def run(args):
         browser = await asyncio.create_subprocess_exec(
             'node', 'ai/browser_smoke.mjs', args.game_url + '?' + query, cwd=root,
             env={**os.environ, 'AI_MAX_SECONDS': str(args.timeout_seconds), 'AI_SERVER_PORT':str(args.port), 'AI_OBSERVATION_SIZE':'36' if args.full else '6'})
-        codes = await asyncio.wait_for(
-            asyncio.gather(server.wait(), browser.wait()), timeout=args.timeout_seconds + 20)
+        await asyncio.wait_for(wait_successful([server,browser]),timeout=args.timeout_seconds + 20)
         await logging
-        if any(code != 0 for code in codes):
-            raise RuntimeError(f'Experiment failed: Python/browser exit codes {codes}')
     finally:
         for process in (browser, server):
             if process is not None and process.returncode is None:

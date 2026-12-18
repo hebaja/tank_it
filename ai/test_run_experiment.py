@@ -4,10 +4,17 @@ import io
 import unittest
 from types import SimpleNamespace
 
-from run_experiment import parser, run, wait_ready
+from run_experiment import parser, run, wait_ready, wait_successful
 
 
 class ExperimentTests(unittest.TestCase):
+    def test_failed_child_is_not_hidden_behind_a_hung_browser(self):
+        async def check():
+            async def failed():return 1
+            async def hung():await asyncio.Event().wait()
+            with self.assertRaisesRegex(RuntimeError,'code 1'):
+                await asyncio.wait_for(wait_successful([SimpleNamespace(wait=failed),SimpleNamespace(wait=hung)]),timeout=.5)
+        asyncio.run(check())
     def test_parser_keeps_scenario_and_network_seeds_separate(self):
         args = parser().parse_args(['train', '--run-dir', 'unused', '--scenario-seed', '2026', '--seed', '42'])
         self.assertEqual(args.scenario_seed, 2026)

@@ -197,6 +197,7 @@ export class FullArenaScene extends Game {
             wallContacts: 0,
         };
         this.roundStartedAt = this.time.now;
+        this.combatStartedAt = this.roundStartedAt;
         this.nextWallAt = this.wallStartMs;
         this.wallStep = -1;
         this.lastOpponentDecision = -Infinity;
@@ -205,7 +206,7 @@ export class FullArenaScene extends Game {
 
     private connect() {
         this.state = 'waiting';
-        this.sys.pause();
+        if (this.sys.isActive()) this.sys.pause();
         this.waitingAt = Date.now();
         if (this.accelerated) {
             this.game.loop.stop();
@@ -274,7 +275,7 @@ export class FullArenaScene extends Game {
             return this.stop('Full-arena connection is not open');
         this.state = 'waiting';
         this.waitingAt = Date.now();
-        this.sys.pause();
+        if (this.sys.isActive()) this.sys.pause();
         this.armTimeout();
         this.connection.send(
             JSON.stringify({
@@ -340,7 +341,10 @@ export class FullArenaScene extends Game {
             if (this.accelerated && this.state === 'acting')
                 this.stop('Full-arena action exceeded its frame budget');
         } catch (error) {
-            this.stop(`Full-arena command failed: ${String(error)}`);
+            console.error('[FullArena] Command failed', error);
+            this.stop(
+                `Full-arena command failed: ${error instanceof Error ? error.stack : String(error)}`,
+            );
         }
     }
 
@@ -481,7 +485,7 @@ export class FullArenaScene extends Game {
         if (this.state === 'stopped') return;
         this.state = 'stopped';
         this.motor.clear();
-        this.sys.pause();
+        if (this.sys.isActive()) this.sys.pause();
         this.disconnect();
         console.info('[FullArena]', reason);
     }
