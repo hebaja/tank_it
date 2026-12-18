@@ -60,6 +60,7 @@ export class Game extends Scene {
     private activeColors: Set<Color> | null = null;
     private neuralManager?: NeuralCombatManager;
     private aiColors = new Set<string>();
+    private orphanColors = new Set<string>();
     private clientConnectionId?: string;
     private networkLost = false;
 
@@ -600,7 +601,11 @@ export class Game extends Scene {
                             y: tank.y,
                             type: GameEvent.Explosion,
                         });
-                        if (tank.active && tank.getIsLocal()) {
+                        if (
+                            tank.active &&
+                            (tank.getIsLocal() ||
+                                this.orphanColors.has(tank.getColor()))
+                        ) {
                             this.events.emit(GameEvent.TankDestroy, {
                                 roomId: sessionConfig.roomId,
                                 championshipId: this.championshipId,
@@ -795,6 +800,8 @@ export class Game extends Scene {
                     ?.setAlpha(player.isConnected === false ? 0.45 : 1);
         }
 
+        this.updateControllerPresence(payload.players);
+
         if (payload.mode === 'championship')
             this.events.emit(
                 GameEvent.UpdateChampionshipSceneScore,
@@ -881,6 +888,17 @@ export class Game extends Scene {
         tank.setControlMode(player.isAi ? 'external' : 'human');
     }
 
+    private updateControllerPresence(players: PlayerInfo[]) {
+        const controlled = new Set(
+            players.filter((p) => p.controllerConnectionId).map((p) => p.color),
+        );
+        this.orphanColors = new Set(
+            [...this.tankRoster.keys()].filter(
+                (color) => !controlled.has(color),
+            ),
+        );
+    }
+
     private handleNetworkLost = () => {
         if (this.isShuttingDown || this.networkLost) return;
         this.networkLost = true;
@@ -914,6 +932,7 @@ export class Game extends Scene {
             if (this.isActive(player.color as Color))
                 this.configurePlayer(player);
         }
+        this.updateControllerPresence(payload.players);
     };
 
     update() {
@@ -1011,6 +1030,7 @@ export class Game extends Scene {
             if (!this.isActive(color)) continue;
             this.configurePlayer(player);
         }
+        this.updateControllerPresence(payload.players);
         if (payload.mode === 'championship')
             this.events.emit(
                 GameEvent.UpdateChampionshipSceneScore,

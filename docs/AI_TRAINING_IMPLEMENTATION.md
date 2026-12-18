@@ -1778,3 +1778,33 @@ typecheck, builds, 139 testes do jogo, 82 do app e 172 C#). Um teste C# local de
 navegador é opt-in e aparece como ignorado na CI comum; será executado à parte
 com o bundle final. Também passaram 38 testes Python e três testes Node do coletor.
 A avaliação em tempo real e a última partida online ainda estão em verificação.
+
+### 5.15 Regressão online: tanque humano órfão e encerramento
+
+A avaliação em tempo real completou **10/10 partidas**, **3 vitórias**, sem
+erro/corte e sem updates, em 74,6 s. A fixture mecânica também passou novamente.
+Entretanto, o teste final online de produção **falhou** esperando Overlay por
+110 s. Esse resultado impediu encerrar a entrega como aprovada naquele momento.
+
+A inspeção encontrou um caminho de encerramento incompleto: o cliente antigo
+do humano azul era fechado para testar transferência dos bots, mas sua conexão
+de lobby permanecia. O roster ainda mostrava azul, embora já não existisse uma
+simulação ativa daquela cor. A parede destruía o tanque remoto no navegador,
+mas o callback só notificava o servidor para tanques locais. O servidor podia
+continuar contando esse participante como vivo e adiar MatchEnd. Uma conexão
+de lobby não pode ser usada como prova de que existe um cliente de jogo ativo.
+
+| Arquivo                                                              | Situação nesta revisão | Funções/símbolos e propósito                                                                                                                                                                                                                                                                                                                                                                                                       |
+| -------------------------------------------------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `backend/src/TankIt.Api/Services/RoomService.cs`                     | Alterado               | `GetRoomPlayers` também informa `ControllerConnectionId` para humanos, a partir das conexões **registradas como jogo**, sem confundir abas do lobby. Monta cópias do DTO para não alterar o registro original; bots continuam usando a lease exclusiva.                                                                                                                                                                            |
+| `frontend/game/src/game/scenes/Game.ts`                              | Alterado               | `updateControllerPresence` identifica cores da arena sem controlador ativo. `handleRoomJoined`, `handleBotRosterChanged` e `handleMatchStarted` atualizam essa informação. O callback TileDestroy pode notificar a morte por parede de um tanque órfão; para remoto com dono ativo, mantém o dono como emissor. Não transforma o humano desconectado em IA nem assume seu movimento. Duplicatas continuam idempotentes no backend. |
+| `frontend/game/src/game/scenes/Game.ai.test.ts`                      | Alterado               | Regressão compara morte remota com controlador válido e morte órfã; apenas a segunda exige o aviso de fallback com wallStep correto.                                                                                                                                                                                                                                                                                               |
+| `backend/tests/TankIt.Api.Tests/Hubs/GameHubBotTests.cs`             | Alterado               | Novo teste mantém o lobby ligado, registra/fecha a aba de jogo e exige ControllerConnectionId nulo para a cor humana órfã.                                                                                                                                                                                                                                                                                                         |
+| `ai/browser_client.mjs`                                              | Alterado               | `Tab.waitFor` aceita expressão opcional de diagnóstico e inclui o estado no erro após timeout. Não muda ações nem resultado da partida.                                                                                                                                                                                                                                                                                            |
+| `ai/browser_match.mjs`                                               | Alterado               | Esperas de Overlay capturam cena/round, parede, tanques e cores órfãs se falharem, para não depender só de “timed out”.                                                                                                                                                                                                                                                                                                            |
+| `backend/tests/TankIt.Api.Tests/Integration/BrowserBotMatchTests.cs` | Alterado               | Em falha, inclui a lista de participantes ainda vivos no servidor, sem expor JWTs.                                                                                                                                                                                                                                                                                                                                                 |
+
+Passaram os testes de regressão e typecheck: **140 do jogo** e **173 C#** (mais um
+teste de navegador opt-in). A correção só altera presença/aviso online; não altera
+pesos, sensores ou física usada nas avaliações locais. O teste de produção será
+repetido com a correção, sem forçar vencedor nem retirar o teste de transferência.

@@ -65,6 +65,10 @@ type GameHarness = {
     destroyTank: ReturnType<typeof vi.fn>;
     ensureTank(color: Color, isLocal: boolean): FakeTank;
     registerActiveColliders(): void;
+    registerSceneEvents(): void;
+    updateControllerPresence(
+        players: { color: string; controllerConnectionId?: string | null }[],
+    ): void;
     handleNetworkLost(): void;
 };
 
@@ -83,7 +87,7 @@ function createGame(): GameHarness {
         blocksHardLayer: {},
         championshipId: 'championship-1',
         physics: { add: { collider: vi.fn() } },
-        events: { emit: vi.fn() },
+        events: { emit: vi.fn(), on: vi.fn(), once: vi.fn() },
         destroyTank: vi.fn((tank: FakeTank) => {
             tank.active = false;
         }),
@@ -102,6 +106,40 @@ function getHitCallback(game: GameHarness): HitCallback {
 }
 
 describe('Game AI integration after develop merge', () => {
+    it('reports an orphaned remote tank death on the wall, but not deaths still owned by a live peer', () => {
+        const game = createGame();
+        const remote = game.ensureTank(Color.red, false);
+        Object.assign(remote, {
+            body: { left: 0, right: 10, top: 0, bottom: 10 },
+        });
+        const on = vi.fn();
+        Object.assign(game, {
+            tankGroup: { getChildren: () => [remote] },
+            events: { emit: game.events.emit, on, once: vi.fn() },
+        });
+        game.registerSceneEvents();
+        const callback = on.mock.calls.find(
+            ([event]) => event === GameEvent.TileDestroy,
+        )![1];
+        const tile = { intersects: () => true };
+        game.updateControllerPresence([
+            { color: Color.red, controllerConnectionId: 'remote-game' },
+        ]);
+        callback({ tile, step: 2 });
+        expect(game.events.emit).not.toHaveBeenCalledWith(
+            GameEvent.TankDestroy,
+            expect.anything(),
+        );
+        remote.active = true;
+        game.updateControllerPresence([
+            { color: Color.red, controllerConnectionId: null },
+        ]);
+        callback({ tile, step: 2 });
+        expect(game.events.emit).toHaveBeenCalledWith(
+            GameEvent.TankDestroy,
+            expect.objectContaining({ color: Color.red, wallStep: 2 }),
+        );
+    });
     beforeEach(() => vi.clearAllMocks());
     it('revokes local bot physics and pauses once when its connection loses authority', () => {
         const game = createGame(),

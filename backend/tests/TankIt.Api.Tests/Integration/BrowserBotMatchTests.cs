@@ -95,7 +95,9 @@ public sealed class BrowserBotMatchTests
         var stdout = process.StandardOutput.ReadToEndAsync(); var stderr = process.StandardError.ReadToEndAsync();
         try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(260)); }
         finally { if (!process.HasExited) process.Kill(entireProcessTree: true); }
-        Assert.True(process.ExitCode == 0, $"Browser check failed: {await stdout}\n{await stderr}");
+        var serverMatch = await app.Services.GetRequiredService<ChampionshipService>().GetLastMatchAsync(joined.ChampionshipId.Value);
+        var serverState = serverMatch is null ? "no match" : string.Join(", ", serverMatch.Participants.Select(p => $"{p.TankColor}:done={p.IsDone}"));
+        Assert.True(process.ExitCode == 0, $"Browser check failed: {await stdout}\n{await stderr}\nServer participants: {serverState}");
         await ended.Task.WaitAsync(TimeSpan.FromSeconds(10));
         using var scope = app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();

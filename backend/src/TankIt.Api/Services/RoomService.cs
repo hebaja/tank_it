@@ -292,6 +292,20 @@ public sealed class RoomService(
                     players.Add(info);
             }
         }
+        // A lobby connection is not a running tank simulation. Expose the
+        // registered game owner per human color so peers can identify orphans.
+        var humanControllers = players
+            .Where(p => _gameClients.ContainsKey((roomId, p.ConnectionId)))
+            .GroupBy(p => p.Color)
+            .ToDictionary(g => g.Key, g => g.OrderBy(p => p.ConnectionId, StringComparer.Ordinal).First().ConnectionId);
+        players = players.Select(p => new PlayerInfo
+        {
+            ConnectionId = p.ConnectionId,
+            Color = p.Color,
+            UserId = p.UserId,
+            Username = p.Username,
+            ControllerConnectionId = humanControllers.GetValueOrDefault(p.Color),
+        }).ToList();
         if (_championships.TryGetByRoomId(roomId, out var championship) && championship is not null)
         {
             _botControllers.TryGetValue(roomId, out var controller);

@@ -10,6 +10,23 @@ public sealed class GameHubBotTests
     private const string Room = HubFixture.DefaultRoomId;
 
     [Fact]
+    public async Task HumanControllerPresence_DistinguishesTheLobbyFromTheGameAndClearsAfterDisconnect()
+    {
+        var f = new HubFixture();
+        await f.Hub.JoinRoom(Room, "blue", "single"); // Lobby remains connected.
+        await f.Hub.AddBot(Room, "red");
+        var game = f.CreateHub("blue-game");
+        await game.JoinRoom(Room, "blue", "single");
+        await game.ClaimBotControl(Room);
+        Assert.All(f.Rooms.GetRoomPlayers(Room).Where(p => p.Color == "blue"), p => Assert.Equal("blue-game", p.ControllerConnectionId));
+        await game.OnDisconnectedAsync(null);
+        var lobby = Assert.Single(f.Rooms.GetRoomPlayers(Room), p => p.Color == "blue");
+        Assert.Equal(HubFixture.DefaultConnectionId, lobby.ConnectionId);
+        Assert.Null(lobby.ControllerConnectionId);
+        f.DeathWall.Stop(Room);
+    }
+
+    [Fact]
     public async Task BotParticipant_IsPersistedWithoutHumanIdentity_AndIncludedInMatch()
     {
         var f = new HubFixture();

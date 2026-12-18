@@ -33,6 +33,7 @@ try {
     const blue = await makePage('blue', process.env.AI_TEST_TOKEN_BLUE);
     const green = await makePage('green', process.env.AI_TEST_TOKEN_GREEN);
     const scene = "window.__tankitGame.scene.getScene('Game')";
+    const diagnostic = `(()=>{const s=${scene};return {active:s.sys.isActive(),overlay:window.__tankitGame.scene.isActive('Overlay'),generation:s.arenaGeneration,ended:s.matchManager.ended,networkLost:s.networkLost,wall:s.deathWallManager.getStep(),orphans:[...s.orphanColors],tanks:[...s.tankRoster.values()].map(t=>({color:t.getColor(),active:t.active,local:t.getIsLocal(),x:t.x,y:t.y}))};})()`;
     await blue.waitFor(`!!${scene}.neuralManager?.policy`);
     assert.equal(
         await blue.evaluate(`${scene}.tankRoster.get('blue').controlMode`),
@@ -88,6 +89,7 @@ try {
     await green.waitFor(
         `window.__tankitGame.scene.isActive('Overlay')`,
         110000,
+        diagnostic,
     );
     assert.deepEqual(green.errors, []);
     if (process.env.AI_TEST_MODE === 'championship') {
@@ -105,6 +107,7 @@ try {
         await green.waitFor(
             `window.__tankitGame.scene.isActive('Overlay')`,
             110000,
+            diagnostic,
         );
         assert.deepEqual(green.errors, []);
     }

@@ -71,7 +71,7 @@ class Tab {
             );
         return data.result?.value;
     }
-    async waitFor(expression, timeoutMs = 15000) {
+    async waitFor(expression, timeoutMs = 15000, diagnosticExpression) {
         const deadline = Date.now() + timeoutMs;
         while (Date.now() < deadline) {
             assert.deepEqual(this.errors, [], 'Browser errors');
@@ -79,7 +79,17 @@ class Tab {
             if (value) return value;
             await delay(100);
         }
-        throw new Error(`Browser condition timed out: ${expression}`);
+        let diagnostic;
+        if (diagnosticExpression) {
+            try {
+                diagnostic = await this.evaluate(diagnosticExpression);
+            } catch {
+                diagnostic = 'unavailable';
+            }
+        }
+        throw new Error(
+            `Browser condition timed out: ${expression}${diagnostic ? `; state=${JSON.stringify(diagnostic)}` : ''}`,
+        );
     }
     async navigate(url, source = '') {
         await this.command('Runtime.enable');
