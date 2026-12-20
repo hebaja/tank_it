@@ -939,8 +939,6 @@ export class Game extends Scene {
         this.neuralManager?.update();
     }
 
-
-
     private isActive(color: Color): boolean {
         return this.activeColors === null || this.activeColors.has(color);
     }

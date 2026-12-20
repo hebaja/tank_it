@@ -295,7 +295,7 @@ public sealed class RoomService(
         // A lobby connection is not a running tank simulation. Expose the
         // registered game owner per human color so peers can identify orphans.
         var humanControllers = players
-            .Where(p => _gameClients.ContainsKey((roomId, p.ConnectionId)))
+            .Where(p => p.IsConnected && _gameClients.ContainsKey((roomId, p.ConnectionId)))
             .GroupBy(p => p.Color)
             .ToDictionary(g => g.Key, g => g.OrderBy(p => p.ConnectionId, StringComparer.Ordinal).First().ConnectionId);
         players = players.Select(p => new PlayerInfo
@@ -304,6 +304,8 @@ public sealed class RoomService(
             Color = p.Color,
             UserId = p.UserId,
             Username = p.Username,
+            IsAi = p.IsAi,
+            IsConnected = p.IsConnected,
             ControllerConnectionId = humanControllers.GetValueOrDefault(p.Color),
         }).ToList();
         if (_championships.TryGetByRoomId(roomId, out var championship) && championship is not null)

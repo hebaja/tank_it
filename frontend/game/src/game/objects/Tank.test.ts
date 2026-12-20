@@ -87,6 +87,10 @@ const phaserMock = vi.hoisted(() => {
                     D: 'D',
                     W: 'W',
                     S: 'S',
+                    LEFT: 'LEFT',
+                    RIGHT: 'RIGHT',
+                    UP: 'UP',
+                    DOWN: 'DOWN',
                     SPACE: 'SPACE',
                 },
                 JustDown: vi.fn(),
@@ -462,6 +466,7 @@ describe('Tank', () => {
             true,
         );
 
+        Object.assign(tank, { controlMode: 'human' });
         tank.update();
 
         expect(tank.angle).toBe(88);

@@ -62,7 +62,8 @@ public class GameHub : Hub<IGameClient>
                 continue;
             }
 
-            player.IsConnected = false;
+            // GetRoomPlayers returns copies; mark the stored seat itself.
+            _rooms.MarkDisconnected(Context.ConnectionId);
             // A dropped controller must hand the bot lease over now, not after the grace period.
             _rooms.RefreshBotController(roomId);
             _reconnectGrace.Schedule(roomId, player.UserId, async () =>
