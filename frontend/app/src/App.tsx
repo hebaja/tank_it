@@ -141,7 +141,6 @@ function LobbyRoute({ local = false }: { local?: boolean }) {
     );
 }
 
-
 function AppRoutes() {
     const { status, logout, notice, ensureSession } = useAuth();
     const navigate = useNavigate();

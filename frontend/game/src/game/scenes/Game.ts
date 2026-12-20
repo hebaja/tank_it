@@ -643,7 +643,9 @@ export class Game extends Scene {
                 );
 
             for (const player of playersByColor.values())
-                this.ensureTank(player.color as Color)?.setAlpha(player.isConnected === false ? 0.45 : 1);
+                this.ensureTank(player.color as Color)?.setAlpha(
+                    player.isConnected === false ? 0.45 : 1,
+                );
         }
 
         for (const color of this.aiColors)
