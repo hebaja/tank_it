@@ -1,0 +1,3 @@
+# CPU-only PyTorch may be installed separately using its official CPU index.
+torch>=2.5,<3
+websockets>=14,<18

@@ -12,7 +12,10 @@ const phaserMock = vi.hoisted(() => {
             this.scene = scene;
         }
 
-        destroy() {}
+        destroy() {
+            this.active = false;
+            this.scene = undefined;
+        }
     }
 
     return {
@@ -110,6 +113,19 @@ function createGauge() {
 
 describe('AmmoGauge', () => {
     beforeEach(() => vi.clearAllMocks());
+    it('ignores a copied update or shot callback after destruction in the same frame', () => {
+        const { gauge, addTween, addCounter } = createGauge();
+        for (let i = 0; i < HUD.initialAmmo - 1; i++) gauge.consumeGauge();
+        gauge.destroy();
+        const count = addTween.mock.calls.length;
+        expect(() => {
+            gauge.update();
+            gauge.consumeGauge();
+            gauge.recharge();
+        }).not.toThrow();
+        expect(addTween).toHaveBeenCalledTimes(count);
+        expect(addCounter).not.toHaveBeenCalled();
+    });
 
     it('consumes one shot per call and disables fire until recharge completes', () => {
         const { gauge, events, quantity, addTween } = createGauge();
@@ -147,6 +163,34 @@ describe('AmmoGauge', () => {
 
         expect(addTween).toHaveBeenCalledTimes(tweenCount);
         expect(gauge.getCanFire()).toBe(false);
+    });
+
+    it('restores the server ammo count and remaining recharge time', () => {
+        const { gauge, fill, quantity, addTween } = createGauge();
+
+        gauge.restoreState({
+            ammoCount: 2,
+            ammoGaugeWidth: 36,
+            canFire: false,
+            rechargeRemainingMs: 2400,
+        });
+
+        expect(fill.width).toBe(36);
+        expect(quantity.setText).toHaveBeenLastCalledWith('x2');
+        expect(gauge.getCanFire()).toBe(false);
+        expect(addTween).toHaveBeenCalledWith(
+            expect.objectContaining({ duration: 2400 }),
+        );
+
+        const recharge = addTween.mock.calls[
+            addTween.mock.calls.length - 1
+        ][0] as { onComplete: () => void };
+        recharge.onComplete();
+
+        expect(gauge.getCanFire()).toBe(true);
+        expect(quantity.setText).toHaveBeenLastCalledWith(
+            `x${HUD.initialAmmo}`,
+        );
     });
 
     it('starts the low-ammo alarm at the final shot and clears listeners on destroy', () => {

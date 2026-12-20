@@ -105,7 +105,7 @@ public class RoomServiceTests
     }
 
     [Fact]
-    public async Task TrackDisconnect_LeavesEveryRoomTheConnectionWasIn()
+    public async Task TrackDisconnect_MarksTheConnectionOfflineInEveryRoom()
     {
         _rooms.TrackJoin("room-1", "conn-a", "blue");
         _rooms.TrackJoin("room-2", "conn-a", "green");
@@ -113,9 +113,10 @@ public class RoomServiceTests
 
         await _rooms.TrackDisconnect("conn-a");
 
-        Assert.Empty(_rooms.GetRoomIdsForConnection("conn-a"));
-        Assert.Single(_rooms.GetRoomPlayers("room-1"));
-        Assert.Empty(_rooms.GetRoomPlayers("room-2"));
+        Assert.Equal(2, _rooms.GetRoomIdsForConnection("conn-a").Length);
+        Assert.Equal(2, _rooms.GetRoomPlayers("room-1").Length);
+        Assert.False(_rooms.GetRoomPlayers("room-1").Single(p => p.ConnectionId == "conn-a").IsConnected);
+        Assert.False(Assert.Single(_rooms.GetRoomPlayers("room-2")).IsConnected);
     }
 
     [Fact]
@@ -245,6 +246,11 @@ public class RoomServiceTests
             NullLogger<ChampionshipService>.Instance,
             Moq.Mock.Of<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>()
         );
-        return new RoomService(new MapService(), deathWall, championships, NullLogger<RoomService>.Instance);
+        return new RoomService(
+            new MapService(),
+            deathWall,
+            championships,
+            new MatchTankStateService(),
+            NullLogger<RoomService>.Instance);
     }
 }

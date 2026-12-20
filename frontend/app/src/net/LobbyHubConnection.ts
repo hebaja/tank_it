@@ -1,10 +1,12 @@
 import * as signalR from '@microsoft/signalr';
 import {
     GameMode,
+    BotRosterPayload,
     GameStartedPayload,
     LobbyPayload,
     PlayerJoinedPayload,
     PlayerLeftPayload,
+    RoomAvailabilityPayload,
     RoomStatusPayload,
 } from './contracts';
 
@@ -52,6 +54,24 @@ export class LobbyHubConnection {
         );
     }
 
+    async getRoomAvailability(
+        roomId: string,
+    ): Promise<RoomAvailabilityPayload> {
+        return await this.conn.invoke<RoomAvailabilityPayload>(
+            'GetRoomAvailability',
+            roomId,
+        );
+    }
+
+    async prepareSeatTransfer(roomId: string): Promise<string> {
+        return await this.conn.invoke<string>('PrepareSeatTransfer', roomId);
+    }
+
+    /** Fills the free colors of a solo room with CPU tanks; returns them. */
+    async addAiOpponents(roomId: string): Promise<string[]> {
+        return await this.conn.invoke<string[]>('AddAiOpponents', roomId);
+    }
+
     async leaveRoom(roomId: string, champId?: string): Promise<void> {
         await this.conn.invoke('LeaveRoom', roomId, champId ?? '');
     }
@@ -70,6 +90,22 @@ export class LobbyHubConnection {
 
     offLobbyUpdated(cb: (p: LobbyPayload) => void): void {
         this.conn.off('LobbyUpdated', cb);
+    }
+
+    addBot(roomId: string, color: string): Promise<BotRosterPayload> {
+        return this.conn.invoke('AddBot', roomId, color);
+    }
+
+    removeBot(roomId: string, color: string): Promise<BotRosterPayload> {
+        return this.conn.invoke('RemoveBot', roomId, color);
+    }
+
+    onBotRosterChanged(cb: (p: BotRosterPayload) => void): void {
+        this.conn.on('BotRosterChanged', cb);
+    }
+
+    offBotRosterChanged(cb: (p: BotRosterPayload) => void): void {
+        this.conn.off('BotRosterChanged', cb);
     }
 
     onPlayerJoined(cb: (p: PlayerJoinedPayload) => void): void {

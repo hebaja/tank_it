@@ -173,8 +173,13 @@ export class GameAuth {
 export function stripTicketFromUrl(): void {
     try {
         const url = new URL(window.location.href);
-        if (!url.searchParams.has('ticket')) return;
+        if (
+            !url.searchParams.has('ticket') &&
+            !url.searchParams.has('seatTransferToken')
+        )
+            return;
         url.searchParams.delete('ticket');
+        url.searchParams.delete('seatTransferToken');
         window.history.replaceState(window.history.state, '', url.toString());
     } catch {
         // Non-browser environment.

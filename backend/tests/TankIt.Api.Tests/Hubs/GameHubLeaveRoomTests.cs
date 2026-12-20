@@ -30,7 +30,7 @@ public sealed class GameHubLeaveRoomTests
     }
 
     [Fact]
-    public async Task OnDisconnectedAsync_RemovesParticipant()
+    public async Task OnDisconnectedAsync_RetainsParticipantDuringGracePeriod()
     {
         var fixture = new HubFixture();
         var other = fixture.CreateHub(OtherConnectionId);
@@ -42,7 +42,7 @@ public sealed class GameHubLeaveRoomTests
 
             await fixture.Hub.OnDisconnectedAsync(null);
 
-            Assert.Equal(["green"], await StoredColorsAsync(fixture, joined.ChampionshipId));
+            Assert.Equal(["blue", "green"], await StoredColorsAsync(fixture, joined.ChampionshipId));
         }
         finally
         {

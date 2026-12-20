@@ -13,4 +13,11 @@ public sealed class RoomJoinedDto
     public PlayerInfo[] Players { get; init; } = [];
     public int DeathWallStep { get; init; } = -1;
     public LobbyDto? Lobby { get; init; }
+    public MatchStateDto? MatchState { get; init; }
+    public ChampionshipMatchInfoDto? MatchEnded { get; init; }
+    public DestroyedTileDto[] DestroyedBlockTiles { get; init; } = [];
+    public int[] DestroyedBarrelIndices { get; init; } = [];
+    public TankScoreInfo[] TankScore { get; init; } = [];
+    /// <summary>Colors of CPU-controlled seats, simulated by the human player's client.</summary>
+    public string[] AiColors { get; init; } = [];
 }

@@ -16,6 +16,14 @@ export interface PlayerInfo {
     color: string;
     userId?: string;
     username?: string;
+    isConnected?: boolean;
+    isAi?: boolean;
+    controllerConnectionId?: string | null;
+}
+
+export interface BotRosterPayload {
+    roomId: string;
+    players: PlayerInfo[];
 }
 
 export interface TankInfoPayload {
@@ -32,6 +40,29 @@ export interface RoomJoinedPayload {
     randomBarrelPositions: Position[];
     championshipId: string;
     mode: GameMode;
+    matchState?: MatchStatePayload | null;
+    matchEnded?: MatchEndedPayload | null;
+    destroyedBlockTiles?: { tileX: number; tileY: number }[];
+    destroyedBarrelIndices?: number[];
+    tankScore?: TankScoreInfo[];
+    /** CPU seats in this room; this client simulates their tanks. */
+    aiColors?: Color[];
+}
+
+export interface MatchTankStatePayload {
+    color: string;
+    isAlive: boolean;
+    position?: Position | null;
+    rotation?: number | null;
+    ammoCount: number;
+    ammoGaugeWidth: number;
+    canFire: boolean;
+    rechargeRemainingMs: number;
+}
+
+export interface MatchStatePayload {
+    matchId: string;
+    tanks: MatchTankStatePayload[];
 }
 
 export interface PlayerJoinedPayload {
@@ -40,6 +71,26 @@ export interface PlayerJoinedPayload {
     userId?: string;
     username?: string;
     championshipId?: string;
+    isAlive?: boolean;
+    position?: Position | null;
+    rotation?: number | null;
+    ammoCount?: number;
+    ammoGaugeWidth?: number;
+    canFire?: boolean;
+    rechargeRemainingMs?: number;
+}
+
+export interface AmmoStatePayload {
+    ammoCount: number;
+    ammoGaugeWidth: number;
+    canFire: boolean;
+    rechargeRemainingMs: number;
+}
+
+export interface PlayerDisconnectedPayload {
+    userId: string;
+    color: Color;
+    gracePeriodSeconds: number;
 }
 
 export type TankMovedPayload = TankMovePayload;
@@ -69,6 +120,8 @@ export interface MatchStartedPayload {
     players: PlayerInfo[];
     tankScore: TankScoreInfo[];
     activeColors: Color[];
+    /** Active colors driven by the CPU; this client simulates their tanks. */
+    aiColors?: Color[];
     randomBarrelPositions: Position[];
 }
 

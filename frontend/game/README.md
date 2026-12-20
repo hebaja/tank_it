@@ -1,11 +1,11 @@
 # Tank It! — Game Core
 
-The Phaser 3 game engine code: tank movement/aiming, projectiles, destructible terrain, the
-ammo gauge, and (soon) the shrinking map and online sync. Built with Vite + TypeScript.
+The Phaser game engine: tank movement/aiming, projectiles, destructible terrain,
+ammo, the shrinking map, SignalR synchronization and neural opponents.
+Built with Vite + TypeScript.
 
-This package is framework-agnostic — it mounts into a DOM element (`#game-container`) and is
-embedded as a component/route inside whichever SPA shell lives in `frontend/app/` (React,
-Angular, or Vue — TBD, see `frontend/app/README.md`).
+This package mounts into `#game-container`. The React lobby in `frontend/app/`
+opens the standalone game with a one-use authentication ticket.
 
 ## Requirements
 
@@ -52,14 +52,33 @@ The dev server is accessible at `http://localhost:5173`.
 
 ## Status
 
-Local-only, 2–4 tanks on one map, no network sync yet. See `docs/GDD.md` at the repo root for
-the full feature plan (ammo gauge ✅, shrinking map, online multiplayer via SignalR, AI
-opponent).
+Online matches support 2–4 participants, destructible terrain, oil and the shrinking
+arena. In a lobby, use **Add Red/Green/Dark AI** (any free color), then Start Game.
+The human keeps WASD/arrows + Space. Bot participants occupy real match seats.
+
+## Neural opponents and training
+
+The full-game model is `combat-v2`: 36 sensors → 64 → 64 → 6 action values.
+Inference runs in the browser using `public/models/combat-v2.json`; normal play
+does not require a Python server. A route planner supplies a navigation sensor;
+the neural network selects actions. There is no hidden scripted fallback.
+If model loading/parity verification fails, bots stop and an English error is shown.
+
+For an offline arena, open `?practice=1&players=4` on the game URL (`players=2`
+and `players=3` also work). One color is human-controlled and the others use the
+model. Press R for a fresh round. This mode does not use the backend or a login.
+
+Training is separate: Python/PyTorch controls `FullArenaScene`, measures rewards,
+updates a replay buffer and exports trusted checkpoints. The original six-input
+stationary-target experiment remains available via `?training=1`; its checkpoints
+are not compatible with full combat. Detailed commands, results, limitations and
+the per-file/function study guide are in
+[`AI_TRAINING_IMPLEMENTATION.md`](../../docs/AI_TRAINING_IMPLEMENTATION.md).
 
 ## Multiplayer integration notes (for whoever picks this up)
 
-The match scene (`Game.ts`) currently owns simulation state locally. Moving to authoritative
-server sync means: the backend SignalR `GameHub` becomes the source of truth for tank
-positions/fire events, and this scene becomes mostly a renderer that reconciles server state
-with local prediction. Keep that boundary in mind before wiring the client — see
-`backend/README.md` for the hub contract.
+The match scene (`Game.ts`) simulates locally and relays movement/combat events
+through `GameHub`. Bot execution is assigned to exactly one registered game
+connection per room; the server rejects bot movement/shots from non-owners and
+transfers the lease on disconnect. This is not server-authoritative physics or
+a complete anticheat system. See `backend/README.md` for the hub contract.

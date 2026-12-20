@@ -9,6 +9,7 @@ public sealed class RoomService(
     MapService map,
     DeathWallService deathWall,
     ChampionshipService championships,
+    MatchTankStateService matchTankState,
     ILogger<RoomService> logger,
     TimeProvider? timeProvider = null)
 {
@@ -25,11 +26,16 @@ public sealed class RoomService(
     private readonly MapService _map = map;
     private readonly ILogger<RoomService> _logger = logger;
     private readonly ConcurrentDictionary<string, BarrelPositionsDto[]> _barrelsByRoom = new();
+    private readonly ConcurrentDictionary<string, HashSet<(int X, int Y)>> _destroyedBlocksByRoom = new();
+    private readonly ConcurrentDictionary<string, HashSet<int>> _destroyedBarrelsByRoom = new();
     private readonly ConcurrentDictionary<string, HashSet<string>> _members = new();
     private readonly ConcurrentDictionary<string, long> _roomCreatedAt = new();
     private readonly ConcurrentDictionary<string, PlayerInfo> _players = new();
+    private readonly ConcurrentDictionary<(string RoomId, string ConnectionId), byte> _gameClients = new();
+    private readonly ConcurrentDictionary<string, string> _botControllers = new();
     private readonly DeathWallService _deathWall = deathWall;
     private readonly ChampionshipService _championships = championships;
+    private readonly MatchTankStateService _matchTankState = matchTankState;
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly ConcurrentDictionary<string, Lobby> _lobbies = new();
 
@@ -72,14 +78,65 @@ public sealed class RoomService(
         return barrels;
     }
 
+    public void ResetMatchWorldState(string roomId)
+    {
+        _destroyedBlocksByRoom[roomId] = [];
+        _destroyedBarrelsByRoom[roomId] = [];
+    }
+
+    public void RecordBlockDestroyed(string roomId, int tileX, int tileY)
+    {
+        var destroyed = _destroyedBlocksByRoom.GetOrAdd(roomId, _ => []);
+        lock (destroyed)
+            destroyed.Add((tileX, tileY));
+    }
+
+    public void RecordBarrelDestroyed(string roomId, int index)
+    {
+        var destroyed = _destroyedBarrelsByRoom.GetOrAdd(roomId, _ => []);
+        lock (destroyed)
+            destroyed.Add(index);
+    }
+
+    public DestroyedTileDto[] GetDestroyedBlockTiles(string roomId)
+    {
+        if (!_destroyedBlocksByRoom.TryGetValue(roomId, out var destroyed))
+            return [];
+        lock (destroyed)
+            return [.. destroyed.Select(tile => new DestroyedTileDto { TileX = tile.X, TileY = tile.Y })];
+    }
+
+    public int[] GetDestroyedBarrelIndices(string roomId)
+    {
+        if (!_destroyedBarrelsByRoom.TryGetValue(roomId, out var destroyed))
+            return [];
+        lock (destroyed)
+            return [.. destroyed.Order()];
+    }
+
     public void TrackJoin(string roomId, string connectionId, string color, Guid userId = default, string username = "")
     {
         _members.AddOrUpdate(roomId,
             _ => [connectionId],
-            (_, set) =>
+            (_roomId, set) =>
             {
                 lock (set)
+                {
+                    // A reconnect gets a new SignalR connection id. Replace the
+                    // old connection entry for this identity before adding it.
+                    if (userId != default)
+                    {
+                        foreach (var oldId in set.Where(id =>
+                                     _players.TryGetValue(id, out var player)
+                                     && player.UserId == userId
+                                     && id != connectionId).ToArray())
+                        {
+                            set.Remove(oldId);
+                            _players.TryRemove(oldId, out var _);
+                        }
+                    }
                     set.Add(connectionId);
+                }
                 return set;
             }
         );
@@ -89,7 +146,39 @@ public sealed class RoomService(
             Color = color,
             UserId = userId,
             Username = username,
+            IsConnected = true,
         };
+    }
+
+    public void TransferConnection(
+        string roomId,
+        string sourceConnectionId,
+        string targetConnectionId,
+        string color,
+        Guid userId,
+        string username)
+    {
+        var members = _members.GetOrAdd(roomId, _ => []);
+        lock (members)
+        {
+            members.Remove(sourceConnectionId);
+            members.Add(targetConnectionId);
+            _players.TryRemove(sourceConnectionId, out _);
+            _players[targetConnectionId] = new PlayerInfo
+            {
+                ConnectionId = targetConnectionId,
+                Color = color,
+                UserId = userId,
+                Username = username,
+                IsConnected = true,
+            };
+        }
+    }
+
+    public void MarkDisconnected(string connectionId)
+    {
+        if (_players.TryGetValue(connectionId, out var player))
+            player.IsConnected = false;
     }
 
     public async Task EvictRoomAsync(string roomId, HashSet<string> connections)
@@ -97,11 +186,18 @@ public sealed class RoomService(
         _members.TryRemove(roomId, out _); // already empty, safe
         CloseLobby(roomId);
         _barrelsByRoom.TryRemove(roomId, out _);
+        _destroyedBlocksByRoom.TryRemove(roomId, out _);
+        _destroyedBarrelsByRoom.TryRemove(roomId, out _);
+        _matchTankState.RemoveRoom(roomId);
         _roomCreatedAt.TryRemove(roomId, out _);
         _deathWall.Stop(roomId);
 
         foreach (var connId in connections)
+        {
             _players.TryRemove(connId, out _);
+            _gameClients.TryRemove((roomId, connId), out _);
+        }
+        _botControllers.TryRemove(roomId, out _);
 
         // Soft-delete the series: mark it completed in the DB, then drop the hot
         // in-memory state so a later join in this room starts a fresh one. A live
@@ -129,6 +225,8 @@ public sealed class RoomService(
 
     public async Task TrackLeave(string roomId, string connectionId)
     {
+        _gameClients.TryRemove((roomId, connectionId), out _);
+
         if (!_members.TryGetValue(roomId, out var set))
         {
             _players.TryRemove(connectionId, out _);
@@ -142,6 +240,7 @@ public sealed class RoomService(
             wasMember = set.Remove(connectionId);
             empty = set.Count == 0;
         }
+        RefreshBotController(roomId);
 
         // TrackDisconnect walks every room; only the rooms this connection was
         // in may drop its player record.
@@ -163,10 +262,10 @@ public sealed class RoomService(
         await EvictRoomAsync(roomId, set);
     }
 
-    public async Task TrackDisconnect(string connectionId)
+    public Task TrackDisconnect(string connectionId)
     {
-        foreach (var roomId in _members.Keys.ToArray())
-            await TrackLeave(roomId, connectionId);
+        MarkDisconnected(connectionId);
+        return Task.CompletedTask;
     }
 
     public long TrackRoomCreation(string roomId)
@@ -193,7 +292,72 @@ public sealed class RoomService(
                     players.Add(info);
             }
         }
+        // A lobby connection is not a running tank simulation. Expose the
+        // registered game owner per human color so peers can identify orphans.
+        var humanControllers = players
+            .Where(p => p.IsConnected && _gameClients.ContainsKey((roomId, p.ConnectionId)))
+            .GroupBy(p => p.Color)
+            .ToDictionary(g => g.Key, g => g.OrderBy(p => p.ConnectionId, StringComparer.Ordinal).First().ConnectionId);
+        players = players.Select(p => new PlayerInfo
+        {
+            ConnectionId = p.ConnectionId,
+            Color = p.Color,
+            UserId = p.UserId,
+            Username = p.Username,
+            IsAi = p.IsAi,
+            IsConnected = p.IsConnected,
+            ControllerConnectionId = humanControllers.GetValueOrDefault(p.Color),
+        }).ToList();
+        if (_championships.TryGetByRoomId(roomId, out var championship) && championship is not null)
+        {
+            _botControllers.TryGetValue(roomId, out var controller);
+            lock (championship)
+            {
+                players.AddRange(championship.Participants.Where(p => p.IsAi).Select(p => new PlayerInfo
+                {
+                    ConnectionId = $"ai:{p.TankColor}",
+                    Color = p.TankColor,
+                    Username = p.Username ?? "Tank AI",
+                    IsAi = true,
+                    ControllerConnectionId = controller,
+                }));
+            }
+        }
         return [.. players];
+    }
+
+    public void RegisterGameClient(string roomId, string connectionId)
+    {
+        _gameClients[(roomId, connectionId)] = 0;
+        RefreshBotController(roomId);
+    }
+
+    public bool ControlsBots(string roomId, string connectionId)
+        => _botControllers.TryGetValue(roomId, out var controller) && controller == connectionId;
+
+    /// <summary>Keeps the bot lease on a connected, registered game client when one exists.</summary>
+    public void RefreshBotController(string roomId)
+    {
+        if (!_members.TryGetValue(roomId, out var connections))
+        {
+            _botControllers.TryRemove(roomId, out _);
+            return;
+        }
+        lock (connections)
+        {
+            bool IsEligible(string connId) =>
+                _gameClients.ContainsKey((roomId, connId))
+                && _players.TryGetValue(connId, out var info)
+                && info.IsConnected;
+
+            if (_botControllers.TryGetValue(roomId, out var current)
+                && connections.Contains(current) && IsEligible(current))
+                return;
+            var next = connections.Where(IsEligible)
+                .OrderBy(c => c, StringComparer.Ordinal).FirstOrDefault();
+            if (next is null) _botControllers.TryRemove(roomId, out _);
+            else _botControllers[roomId] = next;
+        }
     }
 
     public string[] GetRoomIdsForConnection(string connectionId)
@@ -212,7 +376,13 @@ public sealed class RoomService(
     /// the match started without this user.
     /// </summary>
     public LobbyError? TryJoin(
-        string roomId, string connectionId, string color, Guid userId, string username, GameMode mode)
+        string roomId,
+        string connectionId,
+        string color,
+        Guid userId,
+        string username,
+        GameMode mode,
+        Func<LobbyError?>? admitParticipant = null)
     {
         while (true)
         {
@@ -223,6 +393,9 @@ public sealed class RoomService(
                 if (lobby.Closed)
                     continue;
 
+                if (lobby.Starting)
+                    return LobbyError.StartInProgress;
+
                 var seated = GetRoomPlayers(roomId);
                 if (!seated.Any(p => p.UserId == userId))
                 {
@@ -230,12 +403,18 @@ public sealed class RoomService(
                         && !IsParticipant(championship!, userId))
                         return LobbyError.AlreadyStarted;
 
-                    if (seated.Select(p => p.UserId).Distinct().Count() >= MaxPlayers)
+                    // AI seats occupy room capacity too; they carry no user id.
+                    var seatsTaken = seated.Where(p => !p.IsAi).Select(p => p.UserId).Distinct().Count()
+                        + seated.Count(p => p.IsAi);
+                    if (seatsTaken >= MaxPlayers)
                         return LobbyError.RoomFull;
                 }
 
                 if (seated.Any(p => p.UserId != userId && p.Color == color))
                     return LobbyError.ColorTaken;
+
+                if (admitParticipant?.Invoke() is LobbyError admissionError)
+                    return admissionError;
 
                 TrackJoin(roomId, connectionId, color, userId, username);
                 if (!lobby.JoinOrder.Contains(userId))
@@ -327,6 +506,18 @@ public sealed class RoomService(
                 })
                 .ToArray();
 
+            var aiPlayers = seats
+                .Where(s => s.IsAi)
+                .Select(s => new LobbyPlayerDto
+                {
+                    UserId = Guid.Empty,
+                    Username = s.Username,
+                    Color = s.Color,
+                    Ready = true,
+                    IsAi = true,
+                })
+                .ToArray();
+
             return new LobbyDto
             {
                 RoomId = roomId,
@@ -335,7 +526,7 @@ public sealed class RoomService(
                 MinPlayers = MinPlayersToStart,
                 MaxPlayers = MaxPlayers,
                 Started = started,
-                Players = players,
+                Players = [.. players, .. aiPlayers],
             };
         }
     }
@@ -364,7 +555,7 @@ public sealed class RoomService(
     /// Claims the first start of the room for its host once enough players are
     /// in and all of them are ready. Pair every success with <see cref="EndStart"/>.
     /// </summary>
-    public LobbyError? TryBeginStart(string roomId, Guid userId)
+    public LobbyError? TryBeginStart(string roomId, Guid userId, bool hasCpuOpponents = false)
     {
         if (!_lobbies.TryGetValue(roomId, out var lobby))
             return LobbyError.NotInRoom;
@@ -377,9 +568,11 @@ public sealed class RoomService(
                 return LobbyError.NotHost;
             if (lobby.Starting)
                 return LobbyError.StartInProgress;
-            if (lobby.JoinOrder.Count < MinPlayersToStart)
+            // AI seats count toward the minimum and are always ready.
+            var aiSeats = GetRoomPlayers(roomId).Count(p => p.IsAi);
+            if (!hasCpuOpponents && lobby.JoinOrder.Count + aiSeats < MinPlayersToStart)
                 return LobbyError.NotEnoughPlayers;
-            if (!lobby.JoinOrder.All(lobby.Ready.Contains))
+            if (!hasCpuOpponents && !lobby.JoinOrder.All(lobby.Ready.Contains))
                 return LobbyError.NotAllReady;
 
             lobby.Starting = true;

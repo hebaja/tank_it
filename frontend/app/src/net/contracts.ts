@@ -5,6 +5,13 @@ export interface PlayerInfo {
     color: string;
     userId?: string;
     username?: string;
+    isAi?: boolean;
+    controllerConnectionId?: string | null;
+}
+
+export interface BotRosterPayload {
+    roomId: string;
+    players: PlayerInfo[];
 }
 
 export interface RoomStatusPayload {
@@ -15,6 +22,8 @@ export interface RoomStatusPayload {
     players: PlayerInfo[];
     randomBarrelPositions: BarrelPos[];
     roomCreatedAt: number;
+    /** Colors of CPU seats in this room. */
+    aiColors?: string[];
     lobby?: LobbyPayload;
 }
 
@@ -24,6 +33,8 @@ export interface LobbyPlayer {
     username: string;
     color: string;
     ready: boolean;
+    /** AI seats have no user; the host adds and removes them. */
+    isAi?: boolean;
 }
 
 /** Whole pre-match room state; the hub resends it on every change. */
@@ -46,6 +57,13 @@ export interface RoomSummary {
     maxPlayers: number;
     takenColors: string[];
     createdAt: number;
+}
+
+export interface RoomAvailabilityPayload {
+    roomId: string;
+    isStarted: boolean;
+    isFull: boolean;
+    availableColors: string[];
 }
 
 export interface PlayerJoinedPayload {

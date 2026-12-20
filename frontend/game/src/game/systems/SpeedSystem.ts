@@ -45,6 +45,13 @@ export class SpeedSystem {
         this.oilGroup.clear(true, true);
     }
 
+    getOilPositions(): { x: number; y: number }[] {
+        return this.oilGroup.getChildren().map((oil) => {
+            const sprite = oil as Oil;
+            return { x: sprite.x, y: sprite.y };
+        });
+    }
+
     destroy(): void {
         this.scene.events.off(Scenes.Events.UPDATE, this.updateCallback);
         this.oilGroup.destroy(true);

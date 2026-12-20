@@ -9,6 +9,9 @@ export class Projectile extends Physics.Arcade.Sprite {
     private color: Color;
     private owner: Tank | null = null;
     private timestamp: number;
+    private handleWorldBounds = (body: Physics.Arcade.Body) => {
+        if (body.gameObject === this) this.destroy();
+    };
 
     static preload(scene: Scene) {
         scene.load.image(
@@ -51,12 +54,7 @@ export class Projectile extends Physics.Arcade.Sprite {
         this.owner = owner;
         this.timestamp = timestamp;
         this.setCollideWorldBounds(true, 0, 0, true);
-        this.scene.physics.world.on(
-            'worldbounds',
-            (body: Physics.Arcade.Body) => {
-                if (body.gameObject === this) this.destroy();
-            },
-        );
+        this.scene.physics.world.on('worldbounds', this.handleWorldBounds);
 
         this.angle = angle - 180;
 
@@ -68,6 +66,7 @@ export class Projectile extends Physics.Arcade.Sprite {
     }
 
     destroy(fromScene?: boolean): void {
+        this.scene?.physics.world.off('worldbounds', this.handleWorldBounds);
         super.destroy(fromScene);
     }
 

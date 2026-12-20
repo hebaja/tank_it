@@ -69,9 +69,10 @@ export async function registerThroughUi(
 }
 
 export async function signOut(page: Page): Promise<void> {
-    // Signing in returns to the landing page, whose Login button turns into
-    // Logout once authenticated.
-    await page.getByRole('button', { name: 'Logout', exact: true }).click();
+    await page
+        .getByRole('navigation', { name: 'Main' })
+        .getByRole('button', { name: 'Logout' })
+        .click();
     await expect(page.getByText('Guest', { exact: true })).toBeVisible();
 }
 

@@ -14,15 +14,18 @@ import ListItemText from '@mui/material/ListItemText';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import type { LobbyPayload, LobbyPlayer } from '../../net/contracts';
-import { ColorSwatch, labelForColor } from './tanks';
+import { ColorSwatch, labelForColor, TANK_COLORS } from './tanks';
 
 interface RoomLobbyProps {
     lobby: LobbyPayload;
     myUserId: string;
     readyPending: boolean;
     starting: boolean;
+    changingBots: boolean;
     onToggleReady: () => void;
     onStart: () => void;
+    onAddBot: (color: string) => void;
+    onRemoveBot: (color: string) => void;
     onLeave: () => void;
 }
 
@@ -41,8 +44,11 @@ export function RoomLobby({
     myUserId,
     readyPending,
     starting,
+    changingBots,
     onToggleReady,
     onStart,
+    onAddBot,
+    onRemoveBot,
     onLeave,
 }: RoomLobbyProps) {
     const me = lobby.players.find((p) => p.userId === myUserId);
@@ -50,6 +56,9 @@ export function RoomLobby({
     const isHost = me !== undefined && me.userId === lobby.hostUserId;
     const blocker = startBlocker(lobby);
     const openSeats = Math.max(0, lobby.maxPlayers - lobby.players.length);
+    const takenColors = new Set(lobby.players.map((p) => p.color));
+    const freeBotColors = TANK_COLORS.filter((c) => !takenColors.has(c.value));
+    const seatsLocked = changingBots || starting;
 
     return (
         <Card variant="outlined">
@@ -58,10 +67,16 @@ export function RoomLobby({
                     <List disablePadding>
                         {lobby.players.map((p) => (
                             <PlayerRow
-                                key={p.userId}
+                                key={p.isAi ? `ai-${p.color}` : p.userId}
                                 player={p}
                                 isHost={p.userId === lobby.hostUserId}
                                 isMe={p.userId === myUserId}
+                                onRemoveBot={
+                                    isHost && p.isAi
+                                        ? () => onRemoveBot(p.color)
+                                        : undefined
+                                }
+                                busy={seatsLocked}
                             />
                         ))}
                         {Array.from({ length: openSeats }, (_, i) => (
@@ -83,6 +98,26 @@ export function RoomLobby({
                             </ListItem>
                         ))}
                     </List>
+
+                    {isHost && freeBotColors.length > 0 && (
+                        <Stack
+                            direction="row"
+                            spacing={1}
+                            useFlexGap
+                            sx={{ flexWrap: 'wrap' }}
+                        >
+                            {freeBotColors.map((c) => (
+                                <Button
+                                    key={c.value}
+                                    variant="outlined"
+                                    disabled={seatsLocked}
+                                    onClick={() => onAddBot(c.value)}
+                                >
+                                    Add {c.label} AI
+                                </Button>
+                            ))}
+                        </Stack>
+                    )}
 
                     <Button
                         variant={me?.ready ? 'outlined' : 'contained'}
@@ -116,7 +151,7 @@ export function RoomLobby({
                                     )
                                 }
                                 onClick={onStart}
-                                disabled={starting || blocker !== null}
+                                disabled={seatsLocked || blocker !== null}
                             >
                                 {starting ? 'Starting…' : 'Start Game'}
                             </Button>
@@ -159,10 +194,14 @@ function PlayerRow({
     player,
     isHost,
     isMe,
+    onRemoveBot,
+    busy,
 }: {
     player: LobbyPlayer;
     isHost: boolean;
     isMe: boolean;
+    onRemoveBot?: () => void;
+    busy: boolean;
 }) {
     return (
         <ListItem
@@ -171,7 +210,20 @@ function PlayerRow({
             // Room for the ready chip on the right.
             sx={{ pr: 12 }}
             secondaryAction={
-                player.ready ? (
+                player.isAi ? (
+                    onRemoveBot ? (
+                        <Button
+                            size="small"
+                            disabled={busy}
+                            onClick={onRemoveBot}
+                            aria-label={`Remove ${player.color} AI`}
+                        >
+                            Remove AI
+                        </Button>
+                    ) : (
+                        <Chip label="AI" size="small" variant="outlined" />
+                    )
+                ) : player.ready ? (
                     <Chip
                         icon={<CheckCircleIcon />}
                         label="Ready"

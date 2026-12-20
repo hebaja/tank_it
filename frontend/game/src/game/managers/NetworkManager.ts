@@ -5,12 +5,14 @@ import { gameAuth, sessionConfig } from '../../net/sessionConfig';
 import type {
     BarrelDestroyPayload,
     BlockDestroyPayload,
+    BotRosterPayload,
     ChampionshipFinishedPayload,
     DeathWallStepPayload,
     MatchEndPayload,
     MatchEndedPayload,
     MatchStartedPayload,
     PlayerJoinedPayload,
+    PlayerDisconnectedPayload,
     ProjectilePayload,
     ProjectilesCollidePayload,
     RoomJoinedPayload,
@@ -23,6 +25,7 @@ import type {
 export class NetworkManager {
     private scene: Scene;
     private hub: GameHubConnection;
+    private connectionLost = false;
     public readonly ready: Promise<RoomJoinedPayload>;
 
     constructor(scene: Scene) {
@@ -31,6 +34,8 @@ export class NetworkManager {
             gameAuth.getAccessToken(),
         );
         this.hub.onTankMoved(this.handleTankMoved);
+        this.hub.onBotRosterChanged(this.handleBotRosterChanged);
+        this.hub.onConnectionLost(this.handleConnectionLost);
         this.hub.onMatchStarted(this.handleMatchStarted);
         this.hub.onDeathWallStep(this.handleDeathWallStep);
         this.hub.onBlockDestroyed(this.handleBlockDestroyed);
@@ -41,8 +46,13 @@ export class NetworkManager {
         this.hub.onProjectilesCollided(this.handleProjectilesCollided);
         this.hub.onMatchEnded(this.handleMatchEnded);
         this.hub.onPlayerJoined(this.handlePlayerJoined);
+        this.hub.onPlayerDisconnected(this.handlePlayerDisconnected);
+        this.hub.onPlayerReconnected(this.handlePlayerReconnected);
         this.hub.onChampionshipFinished(this.handleChampionshipFinished);
         this.hub.onProjectileFireFailed(this.handleProjectileFireFailed);
+        this.hub.onRoomRejoined((dto) =>
+            this.scene.events.emit(GameEvent.RoomJoined, dto),
+        );
         this.scene.events.on(
             GameEvent.TankMove,
             this.handleLocalTankMove,
@@ -106,9 +116,14 @@ export class NetworkManager {
                     sessionConfig.roomId,
                     sessionConfig.localColor,
                     sessionConfig.mode,
+                    sessionConfig.seatTransferToken,
                 ),
             )
-            .then((dto) => {
+            .then(async (dto) => {
+                const roster = await this.hub.claimBotControl(
+                    sessionConfig.roomId,
+                );
+                dto = { ...dto, players: roster.players };
                 this.scene.events.emit(GameEvent.RoomJoined, dto);
                 return dto;
             })
@@ -126,12 +141,26 @@ export class NetworkManager {
         this.hub.sendTankMove(payload);
     private handleTankMoved = (payload: TankMovedPayload) =>
         this.scene.events.emit(GameEvent.TankMoved, payload);
+    private handleBotRosterChanged = (payload: BotRosterPayload) =>
+        this.scene.events.emit(GameEvent.BotRosterChanged, payload);
+    private handleConnectionLost = () => {
+        if (this.connectionLost) return;
+        this.connectionLost = true;
+        this.scene.events.emit(GameEvent.NetworkLost);
+        // The relay has no full arena snapshot for a transparent rejoin.
+        // Stop reconnecting rather than sending with a stale room/lease.
+        void this.hub.stop().catch(() => {});
+    };
     private handleMatchEnd = (payload: MatchEndPayload) =>
         this.hub.sendMatchEnd(payload);
     private handleMatchStarted = (payload: MatchStartedPayload) =>
         this.scene.events.emit(GameEvent.MatchStarted, payload);
     private handlePlayerJoined = (payload: PlayerJoinedPayload) =>
         this.scene.events.emit(GameEvent.PlayerJoined, payload);
+    private handlePlayerDisconnected = (payload: PlayerDisconnectedPayload) =>
+        this.scene.events.emit(GameEvent.PlayerDisconnected, payload);
+    private handlePlayerReconnected = (payload: PlayerDisconnectedPayload) =>
+        this.scene.events.emit(GameEvent.PlayerReconnected, payload);
 
     private handleRestartRequested = () => {
         this.hub.sendStartMatch(sessionConfig.roomId, sessionConfig.champId);
@@ -245,6 +274,9 @@ export class NetworkManager {
             this,
         );
         this.hub.offTankMoved(this.handleTankMoved);
+        this.hub.offBotRosterChanged(this.handleBotRosterChanged);
+        this.hub.offConnectionLost(this.handleConnectionLost);
+        this.hub.offPlayerJoined(this.handlePlayerJoined);
         this.hub.offMatchStarted(this.handleMatchStarted);
         this.hub.offDeathWallStep(this.handleDeathWallStep);
         this.hub.offBarrelDestroyed(this.handleBarrelDestroyed);
@@ -256,6 +288,9 @@ export class NetworkManager {
         this.hub.offMatchEnded(this.handleMatchEnded);
         this.hub.offChampionshipFinished(this.handleChampionshipFinished);
         this.hub.offProjectileFireFailed(this.handleProjectileFireFailed);
+        this.hub.offPlayerJoined(this.handlePlayerJoined);
+        this.hub.offPlayerDisconnected(this.handlePlayerDisconnected);
+        this.hub.offPlayerReconnected(this.handlePlayerReconnected);
         this.hub
             .leaveRoom(sessionConfig.roomId, sessionConfig.champId)
             .catch(() => {});

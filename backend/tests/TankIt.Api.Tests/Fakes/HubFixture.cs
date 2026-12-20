@@ -21,7 +21,10 @@ internal sealed class HubFixture
     public DeathWallService DeathWall { get; }
     public RoomService Rooms { get; }
     public ChampionshipService Championships { get; }
+    public SeatTransferService SeatTransfers { get; } = new();
     public MatchSettlementService Settlement { get; }
+    public ReconnectGraceService ReconnectGrace { get; }
+    public MatchTankStateService MatchTankState { get; }
     public GameHub Hub { get; }
     public ServiceProvider Services { get; }
 
@@ -47,10 +50,12 @@ internal sealed class HubFixture
         Championships = new ChampionshipService(
             NullLogger<ChampionshipService>.Instance,
             Services.GetRequiredService<IServiceScopeFactory>());
+        MatchTankState = new MatchTankStateService();
         Rooms = new RoomService(
             new MapService(),
             DeathWall,
             Championships,
+            MatchTankState,
             NullLogger<RoomService>.Instance);
         Settlement = new MatchSettlementService(
             Championships,
@@ -63,12 +68,19 @@ internal sealed class HubFixture
                 SettlementGrace = TimeSpan.Zero,
             },
             NullLogger<MatchSettlementService>.Instance);
+        ReconnectGrace = new ReconnectGraceService(
+            TimeProvider.System,
+            NullLogger<ReconnectGraceService>.Instance);
         Hub = new GameHub(
             NullLogger<GameHub>.Instance,
             Rooms,
             DeathWall,
             Championships,
-            Settlement)
+            SeatTransfers,
+            Settlement,
+            ReconnectGrace,
+            HubContext.Object,
+            MatchTankState)
         {
             Context = new TestHubCallerContext(connectionId),
             Clients = Clients.Object,
@@ -96,7 +108,11 @@ internal sealed class HubFixture
             Rooms,
             DeathWall,
             Championships,
-            Settlement)
+            SeatTransfers,
+            Settlement,
+            ReconnectGrace,
+            HubContext.Object,
+            MatchTankState)
         {
             Context = new TestHubCallerContext(connectionId, userId),
             Clients = Clients.Object,
@@ -123,4 +139,12 @@ internal sealed class HubFixture
         Clients.Setup(c => c.Group(roomId)).Returns(Captured);
         HubContext.Setup(c => c.Clients.Group(roomId)).Returns(Captured);
     }
+
+    public void TrackPlayer(string roomId, string connectionId, string color)
+        => Rooms.TrackJoin(
+            roomId,
+            connectionId,
+            color,
+            TestHubCallerContext.UserIdFor(connectionId),
+            $"user_{connectionId}");
 }

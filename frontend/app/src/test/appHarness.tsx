@@ -20,8 +20,9 @@ export function cleanupApp(): void {
 }
 
 /**
- * Renders the SPA exactly like src/main.tsx (React StrictMode included) and
- * lets the auth boot settle before returning.
+ * Renders the SPA exactly like src/main.tsx (React StrictMode included) at
+ * `path` (default: the current URL) and lets the auth boot settle before
+ * returning.
  *
  * Every call starts from a freshly imported module graph: AuthContext caches
  * its boot result (session restore / token refresh) in module scope, so reusing
@@ -29,9 +30,15 @@ export function cleanupApp(): void {
  * re-imported together with the app — otherwise testing-library and the app
  * would run on two different React copies.
  */
-export async function renderApp(): Promise<RenderedApp> {
+export async function renderApp({
+    path,
+}: { path?: string } = {}): Promise<RenderedApp> {
     cleanupApp();
     vi.resetModules();
+    // The router reads its starting location from the address bar. Without a
+    // path, keep the current URL: tests may set it up beforehand (OAuth
+    // callback, lobby query string), and setup.ts resets it to / after each.
+    if (path !== undefined) window.history.replaceState(null, '', path);
 
     const rtl: ReactTestingLibrary = await import('@testing-library/react');
     const userEvent: UserEventModule =
