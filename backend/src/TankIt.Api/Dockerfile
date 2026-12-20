@@ -13,8 +13,10 @@ COPY docs/terms-and-conditions.md /src/docs/terms-and-conditions.md
 # Same origin as the API in production; overridable for split deployments.
 ARG VITE_HUB_URL=/hubs/game
 ARG VITE_GAME_URL=/play/
+ARG VITE_API_URL=/
 ENV VITE_HUB_URL=$VITE_HUB_URL \
-    VITE_GAME_URL=$VITE_GAME_URL
+    VITE_GAME_URL=$VITE_GAME_URL \
+    VITE_API_URL=$VITE_API_URL
 RUN yarn build
 
 # --- Phaser game (served at /play/) ----------------------------------------

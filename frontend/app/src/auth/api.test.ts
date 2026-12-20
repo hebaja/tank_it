@@ -43,6 +43,23 @@ describe('API_BASE', () => {
             'https://api.example.test/api/auth/github',
         );
     });
+
+    it('derives same-origin API base from a relative hub URL', async () => {
+        vi.stubEnv('VITE_API_URL', undefined);
+        vi.stubEnv('VITE_HUB_URL', '/hubs/game');
+        vi.resetModules();
+
+        const fresh = await import('./api');
+
+        expect(fresh.API_BASE).toBe('');
+        expect(fresh.oauthStartUrl('github')).toBe('/api/auth/github');
+    });
+
+    it('derives the backend origin from an absolute hub URL', () => {
+        expect(
+            resolveApiBase(undefined, 'https://api.example.test/hubs/game'),
+        ).toBe('https://api.example.test');
+    });
 });
 
 describe('resolveApiBase', () => {

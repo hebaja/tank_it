@@ -18,4 +18,6 @@ public sealed class RoomJoinedDto
     public DestroyedTileDto[] DestroyedBlockTiles { get; init; } = [];
     public int[] DestroyedBarrelIndices { get; init; } = [];
     public TankScoreInfo[] TankScore { get; init; } = [];
+    /// <summary>Colors of CPU-controlled seats, simulated by the human player's client.</summary>
+    public string[] AiColors { get; init; } = [];
 }

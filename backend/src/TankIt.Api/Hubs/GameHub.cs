@@ -200,6 +200,7 @@ public class GameHub : Hub<IGameClient>
                 AddParticipantResult.RoomFull => LobbyError.RoomFull,
                 AddParticipantResult.ColorTaken => LobbyError.ColorTaken,
                 AddParticipantResult.InvalidTransfer => LobbyError.InvalidTransfer,
+                AddParticipantResult.CpuRoom => LobbyError.CpuRoom,
                 _ => LobbyError.InvalidTransfer,
             };
         }
@@ -309,7 +310,8 @@ public class GameHub : Hub<IGameClient>
             MatchEnded = matchEnded,
             DestroyedBlockTiles = _rooms.GetDestroyedBlockTiles(roomId),
             DestroyedBarrelIndices = _rooms.GetDestroyedBarrelIndices(roomId),
-            TankScore = BuildTankScore(championship)
+            TankScore = BuildTankScore(championship),
+            AiColors = AiColorsOf(championship)
         };
     }
 
@@ -439,6 +441,61 @@ public class GameHub : Hub<IGameClient>
             ConnectionId = Context.ConnectionId
         });
         await BroadcastLobbyAsync(roomId);
+    }
+
+    /// <summary>
+    /// Fills every free color of the caller's room with a CPU seat so a single
+    /// player can play against bots. The bots are simulated by the caller's
+    /// client. Idempotent. Returns the CPU colors.
+    /// </summary>
+    public async Task<string[]> AddAiOpponents(string roomId)
+    {
+        if (string.IsNullOrWhiteSpace(roomId))
+            throw new HubException("roomId is required");
+
+        var (userId, _) = CurrentUser();
+        var championship = await _championships.GetByRoomIdAsync(roomId)
+            ?? throw new HubException($"Championship for Room {roomId} not found");
+
+        lock (championship)
+        {
+            if (championship.Status != ChampionshipStatus.Pending)
+                throw new HubException("CPU opponents can only be added before the first match");
+
+            var humans = championship.Participants.Where(p => !p.IsAi).ToArray();
+            if (humans.Length != 1 || humans[0].UserId != userId)
+                throw new HubException("CPU opponents are only available when playing alone");
+
+            foreach (var color in TankColors.All)
+            {
+                if (championship.Participants.Any(p => p.TankColor == color))
+                    continue;
+
+                championship.Participants.Add(new ChampionshipParticipant
+                {
+                    Id = Guid.NewGuid(),
+                    ChampionshipId = championship.Id,
+                    UserId = null,
+                    Username = $"CPU {color}",
+                    IsAi = true,
+                    TankColor = color,
+                });
+            }
+        }
+
+        await _championships.PersistAsync(championship);
+
+        var aiColors = AiColorsOf(championship);
+        _logger.LogInformation(
+            "AddAiOpponents | Room {RoomId} | Championship {ChampId} | ai={AiColors}",
+            roomId, championship.Id, string.Join(",", aiColors));
+        return aiColors;
+    }
+
+    private static string[] AiColorsOf(Championship championship)
+    {
+        lock (championship)
+            return [.. championship.Participants.Where(p => p.IsAi).Select(p => p.TankColor)];
     }
 
     private async Task<Championship?> ResolveChampionshipForLeaveAsync(string roomId, string? champId)
@@ -626,7 +683,10 @@ public class GameHub : Hub<IGameClient>
         // The first start comes from the lobby: only the host, once everyone is
         // ready. Later starts (restart, next championship match) come from the game.
         var fromLobby = championship.Status == ChampionshipStatus.Pending;
-        if (fromLobby && _rooms.TryBeginStart(roomId, CurrentUser().UserId) is LobbyError startError)
+        // Local Play's CPU room starts without the min-player or ready checks. Lobby bot
+        // seats count toward the minimum and are ready, so the room still needs its humans ready.
+        var hasCpuOpponents = CpuRooms.Is(roomId) && championship.Participants.Any(p => p.IsAi);
+        if (fromLobby && _rooms.TryBeginStart(roomId, CurrentUser().UserId, hasCpuOpponents) is LobbyError startError)
             throw new HubException(startError.ToMessage());
 
         Match? match;
@@ -666,6 +726,7 @@ public class GameHub : Hub<IGameClient>
             MatchId = match.Id,
             Players = players,
             ActiveColors = [.. match.Participants.Select(p => p.TankColor)],
+            AiColors = [.. match.Participants.Where(p => p.IsAi).Select(p => p.TankColor)],
             RandomBarrelPositions = barrels,
             TankScore = tankScore
         });

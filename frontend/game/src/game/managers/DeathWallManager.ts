@@ -52,6 +52,9 @@ export class DeathWallManager {
         if (initialStep >= 0) this.catchUp(initialStep);
     }
 
+    /** Number of rings the wall warns about before its final step. */
+    static readonly rings = DEATH_WALL_RINGS;
+
     applyStep(step: number): void {
         if (step <= this.step) return;
 

@@ -555,7 +555,7 @@ public sealed class RoomService(
     /// Claims the first start of the room for its host once enough players are
     /// in and all of them are ready. Pair every success with <see cref="EndStart"/>.
     /// </summary>
-    public LobbyError? TryBeginStart(string roomId, Guid userId)
+    public LobbyError? TryBeginStart(string roomId, Guid userId, bool hasCpuOpponents = false)
     {
         if (!_lobbies.TryGetValue(roomId, out var lobby))
             return LobbyError.NotInRoom;
@@ -570,9 +570,9 @@ public sealed class RoomService(
                 return LobbyError.StartInProgress;
             // AI seats count toward the minimum and are always ready.
             var aiSeats = GetRoomPlayers(roomId).Count(p => p.IsAi);
-            if (lobby.JoinOrder.Count + aiSeats < MinPlayersToStart)
+            if (!hasCpuOpponents && lobby.JoinOrder.Count + aiSeats < MinPlayersToStart)
                 return LobbyError.NotEnoughPlayers;
-            if (!lobby.JoinOrder.All(lobby.Ready.Contains))
+            if (!hasCpuOpponents && !lobby.JoinOrder.All(lobby.Ready.Contains))
                 return LobbyError.NotAllReady;
 
             lobby.Starting = true;

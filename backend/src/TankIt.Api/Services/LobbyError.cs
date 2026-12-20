@@ -12,6 +12,7 @@ public enum LobbyError
     StartInProgress,
     InvalidColor,
     InvalidTransfer,
+    CpuRoom,
 }
 
 public static class LobbyErrorExtensions
@@ -29,6 +30,7 @@ public static class LobbyErrorExtensions
         LobbyError.StartInProgress => "The match is already starting.",
         LobbyError.InvalidColor => "Invalid tank color.",
         LobbyError.InvalidTransfer => "This seat transfer is invalid or expired.",
+        LobbyError.CpuRoom => "This room is a solo game against the CPU.",
         _ => throw new ArgumentOutOfRangeException(nameof(error)),
     };
 }

@@ -22,6 +22,8 @@ export interface RoomStatusPayload {
     players: PlayerInfo[];
     randomBarrelPositions: BarrelPos[];
     roomCreatedAt: number;
+    /** Colors of CPU seats in this room. */
+    aiColors?: string[];
     lobby?: LobbyPayload;
 }
 

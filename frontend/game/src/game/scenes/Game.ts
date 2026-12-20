@@ -35,6 +35,8 @@ import { redirectToLobby } from '../../net/lobbyRedirect';
 import { SoundPanel } from '../objects/SoundPanel';
 import type { CombatWorld } from '../ai/combat';
 import { NeuralCombatManager } from '../ai/NeuralCombatManager';
+import { AiController } from '../ai/AiController';
+import { SceneAiWorld } from '../ai/SceneAiWorld';
 
 export class Game extends Scene {
     barrelGroup: Phaser.Physics.Arcade.Group;
@@ -60,6 +62,8 @@ export class Game extends Scene {
     private activeColors: Set<Color> | null = null;
     private neuralManager?: NeuralCombatManager;
     private aiColors = new Set<string>();
+    /** Rule-based CPU brains for the solo `cpu-` room. */
+    private aiWorld: SceneAiWorld;
     private orphanColors = new Set<string>();
     private clientConnectionId?: string;
     private networkLost = false;
@@ -106,6 +110,17 @@ export class Game extends Scene {
         this.createGroups();
         this.collectSpawnPoints(tanksSpawnLayer);
         this.createManagers();
+        this.aiWorld = new SceneAiWorld({
+            scene: this,
+            map: this.map,
+            blocksLayer: this.blocksLayer,
+            blocksHardLayer: this.blocksHardLayer,
+            tankGroup: this.tankGroup,
+            projectileGroup: this.projectileGroup,
+            barrelGroup: this.barrelGroup,
+            speedSystem: this.speedSystem,
+            deathWall: () => this.deathWallManager,
+        });
         this.createCollisions();
         this.registerSceneEvents();
 
@@ -877,14 +892,25 @@ export class Game extends Scene {
     private handlePlayerReconnected = (payload: PlayerDisconnectedPayload) =>
         this.tankRoster.get(payload.color)?.setAlpha(1);
 
+    /** Solo rooms created by Local Play (see `LobbyScreen`) are CPU-only. */
+    private isCpuRoom(): boolean {
+        return sessionConfig.roomId.startsWith('cpu-');
+    }
+
     private configurePlayer(player: PlayerInfo) {
         const local = player.isAi
             ? player.controllerConnectionId === this.clientConnectionId
             : player.color === sessionConfig.localColor;
         const tank = this.ensureTank(player.color as Color, local);
         if (!tank?.active) return;
-        if (player.isAi) this.aiColors.add(player.color);
         tank.setLocallyControlled(local);
+        if (player.isAi && this.isCpuRoom()) {
+            // Local Play CPU: the rule-based brain drives it on this client.
+            tank.setControlMode('ai');
+            tank.setBrain(local ? new AiController(this.aiWorld) : undefined);
+            return;
+        }
+        if (player.isAi) this.aiColors.add(player.color);
         tank.setControlMode(player.isAi ? 'external' : 'human');
     }
 

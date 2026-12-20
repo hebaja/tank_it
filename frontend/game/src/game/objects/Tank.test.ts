@@ -586,4 +586,83 @@ describe('Tank', () => {
         expect(tank.y).toBe(440);
         expect(tank.angle).toBe(180);
     });
+
+    it('drives ai tanks from their brain without a keyboard', () => {
+        const events = new TestEventEmitter();
+        const fireListener = vi.fn();
+        events.on(GameEvent.ProjectileFire, fireListener);
+        const scene = createScene(events);
+        (scene as unknown as { time: { now: number } }).time.now = 100;
+        const tank = new Tank(
+            scene,
+            100,
+            200,
+            90,
+            Color.green,
+            { add: vi.fn() } as never,
+            { add: vi.fn() } as never,
+            true,
+        );
+        const think = vi.fn(() => ({
+            turn: 1 as const,
+            drive: 1 as const,
+            fire: true,
+        }));
+        tank.setControlMode('ai');
+        tank.setBrain({ think });
+
+        tank.update();
+
+        expect(think).toHaveBeenCalledWith(tank);
+        expect(tank.angle).toBe(92);
+        expect(scene.physics.velocityFromAngle).toHaveBeenCalledWith(182, 150);
+        expect(fireListener).toHaveBeenCalledWith(
+            expect.objectContaining({ ownerId: Color.green }),
+        );
+        expect(ammoMock.instances[0].consumeGauge).toHaveBeenCalledTimes(1);
+        expect(tank.getIsLocal()).toBe(true);
+    });
+
+    it('reports a failed ai shot with the ai color', () => {
+        const events = new TestEventEmitter();
+        const failListener = vi.fn();
+        events.on(GameEvent.ProjectileFireFail, failListener);
+        const tank = new Tank(
+            createScene(events),
+            100,
+            200,
+            0,
+            Color.red,
+            { add: vi.fn() } as never,
+            { add: vi.fn() } as never,
+            true,
+        );
+        ammoMock.instances[0].canFire = false;
+
+        tank.fire();
+
+        expect(failListener).toHaveBeenCalledWith({
+            roomId: 'room-1',
+            color: Color.red,
+        });
+    });
+
+    it('destroys its brain with the tank', () => {
+        const tank = new Tank(
+            createScene(),
+            100,
+            200,
+            0,
+            Color.red,
+            { add: vi.fn() } as never,
+            { add: vi.fn() } as never,
+            true,
+        );
+        const destroy = vi.fn();
+        tank.setBrain({ think: vi.fn(), destroy } as never);
+
+        tank.destroy();
+
+        expect(destroy).toHaveBeenCalledTimes(1);
+    });
 });

@@ -23,6 +23,9 @@ const fakeHub = vi.hoisted(() => {
         joinError: null as Error | null,
         startMatchError: null as Error | null,
         readyError: null as Error | null,
+        addAiError: null as Error | null,
+        /** Echo MatchStarted on startMatch, like the server does. */
+        emitMatchStarted: false,
         availability: null as
             ((roomId: string) => RoomAvailabilityPayload) | null,
         /** Lobby the join returns; defaults to me alone, hosting. */
@@ -39,6 +42,7 @@ const fakeHub = vi.hoisted(() => {
         leaves: { roomId: string; champId: string }[] = [];
         starts: { roomId: string; champId: string }[] = [];
         readies: { roomId: string; ready: boolean }[] = [];
+        aiRequests: string[] = [];
         offEvents: string[] = [];
         handlers = new Map<string, Set<(payload: unknown) => void>>();
         /** Lobby as the last join returned it; AI seats edit it and broadcast LobbyUpdated. */
@@ -144,6 +148,18 @@ const fakeHub = vi.hoisted(() => {
         async startMatch(roomId: string, champId: string): Promise<void> {
             this.starts.push({ roomId, champId: champId ?? '' });
             if (config.startMatchError) throw config.startMatchError;
+            if (config.emitMatchStarted)
+                this.emit('MatchStarted', { roomId, championshipId: champId });
+        }
+
+        async prepareSeatTransfer(roomId: string): Promise<string> {
+            return `seat-${roomId}`;
+        }
+
+        async addAiOpponents(roomId: string): Promise<string[]> {
+            this.aiRequests.push(roomId);
+            if (config.addAiError) throw config.addAiError;
+            return ['green', 'red', 'dark'];
         }
 
         async setReady(roomId: string, ready: boolean): Promise<void> {
@@ -262,6 +278,8 @@ describe('LobbyScreen', () => {
         fakeHub.config.joinError = null;
         fakeHub.config.startMatchError = null;
         fakeHub.config.readyError = null;
+        fakeHub.config.addAiError = null;
+        fakeHub.config.emitMatchStarted = false;
         fakeHub.config.availability = null;
         fakeHub.config.lobby = null;
         openRooms = [];
@@ -279,6 +297,8 @@ describe('LobbyScreen', () => {
                     201,
                 );
             if (url.endsWith('/api/rooms')) return jsonResponse(openRooms);
+            if (url.endsWith('/api/auth/game-ticket'))
+                return jsonResponse({ code: 'ticket-1' });
             throw new Error(`unexpected fetch ${url}`);
         });
     });
@@ -703,5 +723,92 @@ describe('LobbyScreen', () => {
         expect(hub().joins).toEqual([
             { roomId: 'query-room', color: 'red', mode: 'championship' },
         ]);
+    });
+
+    it('local play starts a CPU match from a color and mode pick', async () => {
+        fakeHub.config.emitMatchStarted = true;
+        const app = await renderApp();
+        await app.user.click(
+            page(app.screen).getByRole('button', { name: 'Local Play' }),
+        );
+        await app.screen.findByRole('heading', { name: 'Local play' });
+        // No room to type: it is private.
+        expect(app.screen.queryByLabelText(/^Room ID/)).toBeNull();
+
+        await app.user.click(
+            app.screen.getByRole('combobox', { name: 'Tank color' }),
+        );
+        await app.user.click(
+            await app.screen.findByRole('option', { name: 'Red' }),
+        );
+        await app.user.click(
+            app.screen.getByRole('combobox', { name: 'Game mode' }),
+        );
+        await app.user.click(
+            await app.screen.findByRole('option', { name: 'Championship' }),
+        );
+
+        const original = window.location;
+        const fakeLocation = { ...original, href: '' };
+        Object.defineProperty(window, 'location', {
+            configurable: true,
+            value: fakeLocation,
+        });
+        try {
+            await app.user.click(
+                app.screen.getByRole('button', { name: 'Play' }),
+            );
+            await vi.waitFor(() => expect(fakeLocation.href).not.toBe(''));
+
+            const [join] = hub().joins;
+            expect(join.roomId).toMatch(/^cpu-/);
+            expect(join).toMatchObject({
+                color: 'red',
+                mode: 'championship',
+            });
+            expect(hub().aiRequests).toEqual([join.roomId]);
+            expect(hub().starts).toEqual([
+                { roomId: join.roomId, champId: 'champ-1' },
+            ]);
+
+            // The game must open the CPU room with the picked color.
+            const url = new URL(fakeLocation.href);
+            expect(url.searchParams.get('roomId')).toBe(join.roomId);
+            expect(url.searchParams.get('color')).toBe('red');
+            expect(url.searchParams.get('mode')).toBe('championship');
+            expect(url.searchParams.get('champId')).toBe('champ-1');
+        } finally {
+            Object.defineProperty(window, 'location', {
+                configurable: true,
+                value: original,
+            });
+        }
+    });
+
+    it('local play leaves the room when the CPU tanks cannot be added', async () => {
+        fakeHub.config.addAiError = new Error('nope');
+        const app = await renderApp();
+        await app.user.click(
+            page(app.screen).getByRole('button', { name: 'Local Play' }),
+        );
+        await app.screen.findByRole('heading', { name: 'Local play' });
+
+        await app.user.click(app.screen.getByRole('button', { name: 'Play' }));
+
+        expect(
+            await app.screen.findByText('Failed to join: nope'),
+        ).toBeInTheDocument();
+        expect(hub().leaves).toHaveLength(1);
+        expect(hub().stopCalls).toBe(1);
+        expect(hub().starts).toEqual([]);
+        expect(app.screen.getByRole('button', { name: 'Play' })).toBeEnabled();
+    });
+
+    it('online lobby has no CPU option', async () => {
+        const app = await renderApp();
+        await openLobby();
+
+        expect(fakeHub.instances).toEqual([]);
+        expect(app.screen.queryByRole('checkbox')).toBeNull();
     });
 });

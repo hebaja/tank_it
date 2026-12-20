@@ -1,6 +1,13 @@
+import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import Alert from '@mui/material/Alert';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Card from '@mui/material/Card';
+import CardContent from '@mui/material/CardContent';
 import CircularProgress from '@mui/material/CircularProgress';
+import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
+import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { GameControls } from '../components/GameControls';
 import { useEffect, useRef, useState } from 'react';
@@ -16,7 +23,7 @@ import type {
 import { createRoom } from '../net/roomsApi';
 import { RoomBrowser, type BrowserAction } from './lobby/RoomBrowser';
 import { RoomLobby } from './lobby/RoomLobby';
-import { labelForMode, TANK_COLORS } from './lobby/tanks';
+import { GAME_MODES, labelForMode, TANK_COLORS } from './lobby/tanks';
 
 const HUB_URL =
     import.meta.env.VITE_HUB_URL ?? 'http://localhost:8080/hubs/game';
@@ -39,7 +46,20 @@ function readQuery() {
     };
 }
 
-export function LobbyScreen() {
+/** CPU rooms are private: each solo game gets its own room. */
+function newCpuRoomId(): string {
+    return `cpu-${crypto.randomUUID().slice(0, 8)}`;
+}
+
+interface LobbyScreenProps {
+    /**
+     * Local play: the player only picks a color; a private room with 3 CPU
+     * tanks is created and the match starts right away.
+     */
+    local?: boolean;
+}
+
+export function LobbyScreen({ local = false }: LobbyScreenProps) {
     const { getAccessToken } = useAuth();
     const getAccessTokenRef = useRef(getAccessToken);
     getAccessTokenRef.current = getAccessToken;
@@ -54,6 +74,7 @@ export function LobbyScreen() {
     const [myUserId, setMyUserId] = useState('');
     const [readyPending, setReadyPending] = useState(false);
     const [starting, setStarting] = useState(false);
+    const [localStarting, setLocalStarting] = useState(false);
     const [changingBots, setChangingBots] = useState(false);
     const [checkingAvailability, setCheckingAvailability] = useState(false);
     const [availability, setAvailability] =
@@ -246,6 +267,46 @@ export function LobbyScreen() {
         }
     }
 
+    /** Local play: private CPU room, 3 CPU seats, match starts at once. */
+    async function playLocal() {
+        setError(null);
+        setLocalStarting(true);
+        const roomId = newCpuRoomId();
+        const conn = new LobbyHubConnection(HUB_URL, () =>
+            getAccessTokenRef.current(),
+        );
+        conn.onMatchStarted(onMatchStarted.current);
+        try {
+            await conn.start();
+            const status = await conn.joinRoom(roomId, color, mode);
+            hubRef.current = conn;
+            await conn.addAiOpponents(status.roomId);
+
+            roomRef.current = {
+                roomId: status.roomId,
+                color,
+                championshipId: status.championshipId ?? '',
+                mode: status.mode ?? mode,
+            };
+            setCurrentRoom(status.roomId);
+            setChampionshipId(status.championshipId ?? '');
+            // Local play skips the waiting room: MatchStarted redirects.
+            await conn.startMatch(status.roomId, status.championshipId ?? '');
+        } catch (err) {
+            setError(`Failed to join: ${hubErrorMessage(err)}`);
+            detach(conn);
+            // Joined but could not set up the CPU match: don't leave a seat behind.
+            await conn.leaveRoom(roomId).catch(() => {});
+            await conn.stop().catch(() => {});
+            if (hubRef.current === conn) hubRef.current = null;
+            roomRef.current.roomId = '';
+            setCurrentRoom('');
+            setChampionshipId('');
+        } finally {
+            setLocalStarting(false);
+        }
+    }
+
     async function leaveRoom() {
         const conn = hubRef.current;
         if (!conn) return;
@@ -316,6 +377,95 @@ export function LobbyScreen() {
     }
 
     const joined = currentRoom !== '';
+
+    if (local) {
+        const busy = localStarting || joined;
+        return (
+            <Stack spacing={2.5}>
+                <Stack spacing={0.5} sx={{ textAlign: 'center' }}>
+                    <Typography variant="h4" sx={{ fontWeight: 800 }}>
+                        Local play
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary">
+                        Pick your tank color and mode. Three CPU tanks join you.
+                    </Typography>
+                </Stack>
+
+                {error && <Alert severity="error">{error}</Alert>}
+
+                <Card variant="outlined">
+                    <CardContent>
+                        <Stack spacing={2.5}>
+                            <TextField
+                                id="color"
+                                select
+                                label="Tank color"
+                                value={color}
+                                onChange={(e) => setColor(e.target.value)}
+                                disabled={busy}
+                                fullWidth
+                            >
+                                {TANK_COLORS.map((c) => (
+                                    <MenuItem key={c.value} value={c.value}>
+                                        <Box
+                                            component="span"
+                                            sx={{
+                                                display: 'inline-block',
+                                                width: 14,
+                                                height: 14,
+                                                borderRadius: '3px',
+                                                border: '1px solid',
+                                                borderColor: 'divider',
+                                                bgcolor: c.hex,
+                                                mr: 1.5,
+                                                verticalAlign: 'middle',
+                                            }}
+                                        />
+                                        {c.label}
+                                    </MenuItem>
+                                ))}
+                            </TextField>
+                            <TextField
+                                id="mode"
+                                select
+                                label="Game mode"
+                                value={mode}
+                                onChange={(e) =>
+                                    setMode(e.target.value as GameMode)
+                                }
+                                disabled={busy}
+                                fullWidth
+                            >
+                                {GAME_MODES.map((m) => (
+                                    <MenuItem key={m.value} value={m.value}>
+                                        {m.label}
+                                    </MenuItem>
+                                ))}
+                            </TextField>
+                            <Button
+                                variant="contained"
+                                size="large"
+                                startIcon={
+                                    busy ? (
+                                        <CircularProgress
+                                            size={16}
+                                            color="inherit"
+                                        />
+                                    ) : (
+                                        <PlayArrowIcon />
+                                    )
+                                }
+                                onClick={() => void playLocal()}
+                                disabled={busy}
+                            >
+                                {busy ? 'Starting…' : 'Play'}
+                            </Button>
+                        </Stack>
+                    </CardContent>
+                </Card>
+            </Stack>
+        );
+    }
 
     return (
         <Stack spacing={2.5}>

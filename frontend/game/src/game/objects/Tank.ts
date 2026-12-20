@@ -15,6 +15,22 @@ import {
     TankMovePayload,
 } from '../../net/contracts';
 
+/** One frame of driving input, produced by a `TankBrain` (CPU). */
+export interface TankIntent {
+    /** -1 = counter-clockwise, 1 = clockwise. */
+    turn: -1 | 0 | 1;
+    /** 1 = forward (gun side), -1 = reverse. */
+    drive: -1 | 0 | 1;
+    /** True on the frame the tank should shoot. */
+    fire: boolean;
+}
+
+/** Decides the intent of a CPU-controlled tank every frame. */
+export interface TankBrain {
+    think(tank: Tank): TankIntent;
+    destroy?(): void;
+}
+
 type TankControls = {
     A: Input.Keyboard.Key;
     D: Input.Keyboard.Key;
@@ -44,6 +60,7 @@ export class Tank extends Physics.Arcade.Sprite {
     private lastSentAngle = 0;
     private sequence = 0;
     private controlMode: 'human' | 'ai' | 'external' = 'human';
+    private brain?: TankBrain;
     private enemyTank: Tank | null = null;
     private nextAiShotAt: number = 0;
     private accumulatedReward: number = 0;
@@ -118,6 +135,8 @@ export class Tank extends Physics.Arcade.Sprite {
     destroy(fromScene?: boolean): void {
         this.scene?.events.off(Scenes.Events.UPDATE, this.update, this);
         this.ammoGauge?.destroy();
+        this.brain?.destroy?.();
+        this.brain = undefined;
         this.sparkShot?.destroy();
         super.destroy(fromScene);
     }
@@ -220,6 +239,28 @@ export class Tank extends Physics.Arcade.Sprite {
         }
     }
 
+    /** Drives the tank from a CPU brain's intent (see `TankBrain`). */
+    private applyIntent(intent: TankIntent, isMoving: boolean) {
+        if (intent.turn !== 0) {
+            const step = isMoving ? this.turnSpeed + 1 : this.turnSpeed;
+            this.angle += intent.turn * step;
+        }
+        if (intent.drive !== 0) {
+            // The gun points at angle + 90 (see getProjectileOrigin).
+            const velocity = this.scene.physics.velocityFromAngle(
+                intent.drive > 0 ? this.angle + 90 : this.angle - 90,
+                this.speed,
+            );
+            this.setVelocity(velocity.x, velocity.y);
+        }
+        if (intent.fire) this.fire();
+    }
+
+    setBrain(brain: TankBrain | undefined) {
+        this.brain?.destroy?.();
+        this.brain = brain;
+    }
+
     setEnemyTank(enemyTank: Tank) {
         this.enemyTank = enemyTank;
     }
@@ -233,6 +274,10 @@ export class Tank extends Physics.Arcade.Sprite {
     }
 
     canShoot(): boolean {
+        return this.ammoGauge.getCanFire();
+    }
+
+    getCanFire(): boolean {
         return this.ammoGauge.getCanFire();
     }
 
@@ -298,7 +343,9 @@ export class Tank extends Physics.Arcade.Sprite {
                 this.humanControl(isMoving);
             }
             if (this.controlMode === 'ai') {
-                this.aiControl();
+                if (this.brain)
+                    this.applyIntent(this.brain.think(this), isMoving);
+                else this.aiControl();
             }
             this.maybeSendTankMove();
         } else {
