@@ -10,6 +10,7 @@ public interface IGameClient
     Task PlayerDisconnected(PlayerDisconnectedDto payload);
     Task PlayerReconnected(PlayerDisconnectedDto payload);
     Task LobbyUpdated(LobbyDto payload);
+    Task BotRosterChanged(BotRosterDto payload);
     Task MatchStarted(MatchStartedDto payload);
     Task MatchEnded(ChampionshipMatchInfoDto payload);
     Task DeathWallStep(DeathWallStepDto payload);

@@ -1,6 +1,7 @@
 import * as signalR from '@microsoft/signalr';
 import {
     GameMode,
+    BotRosterPayload,
     GameStartedPayload,
     LobbyPayload,
     PlayerJoinedPayload,
@@ -84,6 +85,22 @@ export class LobbyHubConnection {
 
     offLobbyUpdated(cb: (p: LobbyPayload) => void): void {
         this.conn.off('LobbyUpdated', cb);
+    }
+
+    addBot(roomId: string, color: string): Promise<BotRosterPayload> {
+        return this.conn.invoke('AddBot', roomId, color);
+    }
+
+    removeBot(roomId: string, color: string): Promise<BotRosterPayload> {
+        return this.conn.invoke('RemoveBot', roomId, color);
+    }
+
+    onBotRosterChanged(cb: (p: BotRosterPayload) => void): void {
+        this.conn.on('BotRosterChanged', cb);
+    }
+
+    offBotRosterChanged(cb: (p: BotRosterPayload) => void): void {
+        this.conn.off('BotRosterChanged', cb);
     }
 
     onPlayerJoined(cb: (p: PlayerJoinedPayload) => void): void {

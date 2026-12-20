@@ -18,6 +18,7 @@ const ME = '11111111-2222-3333-4444-555555555555';
 const ANA = 'aaaaaaaa-0000-0000-0000-000000000000';
 
 const fakeHub = vi.hoisted(() => {
+    const BOT_USER_ID = '00000000-0000-0000-0000-000000000000';
     const config = {
         joinError: null as Error | null,
         startMatchError: null as Error | null,
@@ -40,6 +41,10 @@ const fakeHub = vi.hoisted(() => {
         readies: { roomId: string; ready: boolean }[] = [];
         offEvents: string[] = [];
         handlers = new Map<string, Set<(payload: unknown) => void>>();
+        /** Lobby as the last join returned it; AI seats edit it and broadcast LobbyUpdated. */
+        lobby: LobbyPayload | null = null;
+        botAdds: string[] = [];
+        botRemoves: string[] = [];
 
         constructor(hubUrl: string) {
             this.hubUrl = hubUrl;
@@ -70,7 +75,7 @@ const fakeHub = vi.hoisted(() => {
         async joinRoom(roomId: string, color: string, mode: string) {
             this.joins.push({ roomId, color, mode });
             if (config.joinError) throw config.joinError;
-            return {
+            const status = {
                 connectionId: 'conn-me',
                 roomId,
                 championshipId: 'champ-1',
@@ -95,6 +100,41 @@ const fakeHub = vi.hoisted(() => {
                     ],
                 },
             };
+            this.lobby = status.lobby as LobbyPayload;
+            return status;
+        }
+
+        async addBot(roomId: string, color: string) {
+            this.botAdds.push(color);
+            if (this.lobby)
+                this.lobby = {
+                    ...this.lobby,
+                    players: [
+                        ...this.lobby.players,
+                        {
+                            userId: BOT_USER_ID,
+                            username: 'Tank AI',
+                            color,
+                            ready: true,
+                            isAi: true,
+                        },
+                    ],
+                };
+            this.emit('LobbyUpdated', this.lobby);
+            return { roomId, players: [] };
+        }
+
+        async removeBot(roomId: string, color: string) {
+            this.botRemoves.push(color);
+            if (this.lobby)
+                this.lobby = {
+                    ...this.lobby,
+                    players: this.lobby.players.filter(
+                        (p) => !(p.isAi && p.color === color),
+                    ),
+                };
+            this.emit('LobbyUpdated', this.lobby);
+            return { roomId, players: [] };
         }
 
         async leaveRoom(roomId: string, champId: string): Promise<void> {
@@ -144,8 +184,10 @@ const fakeHub = vi.hoisted(() => {
         }
     }
 
-    return { config, instances, FakeHub };
+    return { config, instances, FakeHub, BOT_USER_ID };
 });
+
+const BOT_USER_ID = fakeHub.BOT_USER_ID;
 
 vi.mock('../net/LobbyHubConnection', () => ({
     LobbyHubConnection: fakeHub.FakeHub,
@@ -582,6 +624,59 @@ describe('LobbyScreen', () => {
             'MatchStarted',
         ]);
         expect(app.screen.queryByText('you')).toBeNull();
+    });
+
+    it('adds and removes an AI seat without replacing the human', async () => {
+        const app = await openLobby();
+        await joinByCode(app, 'ROOM01');
+
+        await app.user.click(
+            app.screen.getByRole('button', { name: 'Add Red AI' }),
+        );
+        expect(hub().botAdds).toEqual(['red']);
+        expect(
+            await app.screen.findByRole('button', { name: 'Remove red AI' }),
+        ).toBeInTheDocument();
+        expect(app.screen.getByText('you')).toBeInTheDocument();
+        // I am still not ready, so the AI seat alone does not open the start.
+        expect(
+            app.screen.getByRole('button', { name: 'Start Game' }),
+        ).toBeDisabled();
+
+        await app.act(async () => {
+            hub().emit('LobbyUpdated', {
+                ...hub().lobby,
+                players: [
+                    {
+                        userId: ME,
+                        username: 'gabriel',
+                        color: 'blue',
+                        ready: true,
+                    },
+                    {
+                        userId: BOT_USER_ID,
+                        username: 'Tank AI',
+                        color: 'red',
+                        ready: true,
+                        isAi: true,
+                    },
+                ],
+            });
+        });
+        expect(
+            app.screen.getByRole('button', { name: 'Start Game' }),
+        ).toBeEnabled();
+
+        await app.user.click(
+            app.screen.getByRole('button', { name: 'Remove red AI' }),
+        );
+        expect(hub().botRemoves).toEqual(['red']);
+        expect(
+            await app.screen.findByRole('button', { name: 'Add Red AI' }),
+        ).toBeEnabled();
+        expect(
+            app.screen.getByRole('button', { name: 'Start Game' }),
+        ).toBeDisabled();
     });
 
     it('prefills mode, room and color from the query string', async () => {

@@ -19,4 +19,5 @@ public sealed class LobbyPlayerDto
     public string Username { get; init; } = "";
     public string Color { get; init; } = "";
     public bool Ready { get; init; }
+    public bool IsAi { get; init; }
 }

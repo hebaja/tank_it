@@ -12,7 +12,10 @@ const phaserMock = vi.hoisted(() => {
             this.scene = scene;
         }
 
-        destroy() {}
+        destroy() {
+            this.active = false;
+            this.scene = undefined;
+        }
     }
 
     return {
@@ -110,6 +113,19 @@ function createGauge() {
 
 describe('AmmoGauge', () => {
     beforeEach(() => vi.clearAllMocks());
+    it('ignores a copied update or shot callback after destruction in the same frame', () => {
+        const { gauge, addTween, addCounter } = createGauge();
+        for (let i = 0; i < HUD.initialAmmo - 1; i++) gauge.consumeGauge();
+        gauge.destroy();
+        const count = addTween.mock.calls.length;
+        expect(() => {
+            gauge.update();
+            gauge.consumeGauge();
+            gauge.recharge();
+        }).not.toThrow();
+        expect(addTween).toHaveBeenCalledTimes(count);
+        expect(addCounter).not.toHaveBeenCalled();
+    });
 
     it('consumes one shot per call and disables fire until recharge completes', () => {
         const { gauge, events, quantity, addTween } = createGauge();

@@ -5,6 +5,13 @@ export interface PlayerInfo {
     color: string;
     userId?: string;
     username?: string;
+    isAi?: boolean;
+    controllerConnectionId?: string | null;
+}
+
+export interface BotRosterPayload {
+    roomId: string;
+    players: PlayerInfo[];
 }
 
 export interface RoomStatusPayload {
@@ -24,6 +31,8 @@ export interface LobbyPlayer {
     username: string;
     color: string;
     ready: boolean;
+    /** AI seats have no user; the host adds and removes them. */
+    isAi?: boolean;
 }
 
 /** Whole pre-match room state; the hub resends it on every change. */

@@ -2,6 +2,7 @@ import * as signalR from '@microsoft/signalr';
 import type {
     BarrelDestroyPayload,
     BlockDestroyPayload,
+    BotRosterPayload,
     ChampionshipFinishedPayload,
     DeathWallStepPayload,
     GameMode,
@@ -28,6 +29,7 @@ export class GameHubConnection {
     private connectionId: string | null = null;
     private onRoomRejoinedCallback?: (payload: RoomJoinedPayload) => void;
     private lastJoin?: { roomId: string; color: string; mode: GameMode };
+    private connectionLost = new Set<() => void>();
 
     /**
      * @param accessTokenFactory Called on every (re)connect; the hub requires
@@ -51,6 +53,20 @@ export class GameHubConnection {
                 console.warn('[GameHubConnection] room rejoin failed', error);
             }
         });
+        this.conn.onreconnecting(this.notifyConnectionLost);
+        this.conn.onclose(this.notifyConnectionLost);
+    }
+
+    private notifyConnectionLost = () => {
+        this.connectionId = null;
+        for (const callback of this.connectionLost) callback();
+    };
+
+    onConnectionLost(callback: () => void): void {
+        this.connectionLost.add(callback);
+    }
+    offConnectionLost(callback: () => void): void {
+        this.connectionLost.delete(callback);
     }
 
     getConnectionId(): string | null {
@@ -90,6 +106,18 @@ export class GameHubConnection {
     }
     async leaveRoom(roomId: string, champId?: string): Promise<void> {
         await this.conn.invoke('LeaveRoom', roomId, champId ?? '');
+    }
+
+    claimBotControl(roomId: string): Promise<BotRosterPayload> {
+        return this.conn.invoke('ClaimBotControl', roomId);
+    }
+
+    onBotRosterChanged(cb: (p: BotRosterPayload) => void): void {
+        this.conn.on('BotRosterChanged', cb);
+    }
+
+    offBotRosterChanged(cb: (p: BotRosterPayload) => void): void {
+        this.conn.off('BotRosterChanged', cb);
     }
 
     async finishChampionship(roomId: string): Promise<void> {

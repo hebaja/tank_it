@@ -31,6 +31,8 @@ public sealed class RoomService(
     private readonly ConcurrentDictionary<string, HashSet<string>> _members = new();
     private readonly ConcurrentDictionary<string, long> _roomCreatedAt = new();
     private readonly ConcurrentDictionary<string, PlayerInfo> _players = new();
+    private readonly ConcurrentDictionary<(string RoomId, string ConnectionId), byte> _gameClients = new();
+    private readonly ConcurrentDictionary<string, string> _botControllers = new();
     private readonly DeathWallService _deathWall = deathWall;
     private readonly ChampionshipService _championships = championships;
     private readonly MatchTankStateService _matchTankState = matchTankState;
@@ -191,7 +193,11 @@ public sealed class RoomService(
         _deathWall.Stop(roomId);
 
         foreach (var connId in connections)
+        {
             _players.TryRemove(connId, out _);
+            _gameClients.TryRemove((roomId, connId), out _);
+        }
+        _botControllers.TryRemove(roomId, out _);
 
         // Soft-delete the series: mark it completed in the DB, then drop the hot
         // in-memory state so a later join in this room starts a fresh one. A live
@@ -219,6 +225,8 @@ public sealed class RoomService(
 
     public async Task TrackLeave(string roomId, string connectionId)
     {
+        _gameClients.TryRemove((roomId, connectionId), out _);
+
         if (!_members.TryGetValue(roomId, out var set))
         {
             _players.TryRemove(connectionId, out _);
@@ -232,6 +240,7 @@ public sealed class RoomService(
             wasMember = set.Remove(connectionId);
             empty = set.Count == 0;
         }
+        RefreshBotController(roomId);
 
         // TrackDisconnect walks every room; only the rooms this connection was
         // in may drop its player record.
@@ -283,7 +292,72 @@ public sealed class RoomService(
                     players.Add(info);
             }
         }
+        // A lobby connection is not a running tank simulation. Expose the
+        // registered game owner per human color so peers can identify orphans.
+        var humanControllers = players
+            .Where(p => p.IsConnected && _gameClients.ContainsKey((roomId, p.ConnectionId)))
+            .GroupBy(p => p.Color)
+            .ToDictionary(g => g.Key, g => g.OrderBy(p => p.ConnectionId, StringComparer.Ordinal).First().ConnectionId);
+        players = players.Select(p => new PlayerInfo
+        {
+            ConnectionId = p.ConnectionId,
+            Color = p.Color,
+            UserId = p.UserId,
+            Username = p.Username,
+            IsAi = p.IsAi,
+            IsConnected = p.IsConnected,
+            ControllerConnectionId = humanControllers.GetValueOrDefault(p.Color),
+        }).ToList();
+        if (_championships.TryGetByRoomId(roomId, out var championship) && championship is not null)
+        {
+            _botControllers.TryGetValue(roomId, out var controller);
+            lock (championship)
+            {
+                players.AddRange(championship.Participants.Where(p => p.IsAi).Select(p => new PlayerInfo
+                {
+                    ConnectionId = $"ai:{p.TankColor}",
+                    Color = p.TankColor,
+                    Username = p.Username ?? "Tank AI",
+                    IsAi = true,
+                    ControllerConnectionId = controller,
+                }));
+            }
+        }
         return [.. players];
+    }
+
+    public void RegisterGameClient(string roomId, string connectionId)
+    {
+        _gameClients[(roomId, connectionId)] = 0;
+        RefreshBotController(roomId);
+    }
+
+    public bool ControlsBots(string roomId, string connectionId)
+        => _botControllers.TryGetValue(roomId, out var controller) && controller == connectionId;
+
+    /// <summary>Keeps the bot lease on a connected, registered game client when one exists.</summary>
+    public void RefreshBotController(string roomId)
+    {
+        if (!_members.TryGetValue(roomId, out var connections))
+        {
+            _botControllers.TryRemove(roomId, out _);
+            return;
+        }
+        lock (connections)
+        {
+            bool IsEligible(string connId) =>
+                _gameClients.ContainsKey((roomId, connId))
+                && _players.TryGetValue(connId, out var info)
+                && info.IsConnected;
+
+            if (_botControllers.TryGetValue(roomId, out var current)
+                && connections.Contains(current) && IsEligible(current))
+                return;
+            var next = connections.Where(IsEligible)
+                .OrderBy(c => c, StringComparer.Ordinal).FirstOrDefault();
+            if (next is null) _botControllers.TryRemove(roomId, out _);
+            else _botControllers[roomId] = next;
+        }
     }
 
     public string[] GetRoomIdsForConnection(string connectionId)
@@ -329,7 +403,10 @@ public sealed class RoomService(
                         && !IsParticipant(championship!, userId))
                         return LobbyError.AlreadyStarted;
 
-                    if (seated.Select(p => p.UserId).Distinct().Count() >= MaxPlayers)
+                    // AI seats occupy room capacity too; they carry no user id.
+                    var seatsTaken = seated.Where(p => !p.IsAi).Select(p => p.UserId).Distinct().Count()
+                        + seated.Count(p => p.IsAi);
+                    if (seatsTaken >= MaxPlayers)
                         return LobbyError.RoomFull;
                 }
 
@@ -429,6 +506,18 @@ public sealed class RoomService(
                 })
                 .ToArray();
 
+            var aiPlayers = seats
+                .Where(s => s.IsAi)
+                .Select(s => new LobbyPlayerDto
+                {
+                    UserId = Guid.Empty,
+                    Username = s.Username,
+                    Color = s.Color,
+                    Ready = true,
+                    IsAi = true,
+                })
+                .ToArray();
+
             return new LobbyDto
             {
                 RoomId = roomId,
@@ -437,7 +526,7 @@ public sealed class RoomService(
                 MinPlayers = MinPlayersToStart,
                 MaxPlayers = MaxPlayers,
                 Started = started,
-                Players = players,
+                Players = [.. players, .. aiPlayers],
             };
         }
     }
@@ -479,7 +568,9 @@ public sealed class RoomService(
                 return LobbyError.NotHost;
             if (lobby.Starting)
                 return LobbyError.StartInProgress;
-            if (lobby.JoinOrder.Count < MinPlayersToStart)
+            // AI seats count toward the minimum and are always ready.
+            var aiSeats = GetRoomPlayers(roomId).Count(p => p.IsAi);
+            if (lobby.JoinOrder.Count + aiSeats < MinPlayersToStart)
                 return LobbyError.NotEnoughPlayers;
             if (!lobby.JoinOrder.All(lobby.Ready.Contains))
                 return LobbyError.NotAllReady;
