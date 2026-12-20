@@ -41,15 +41,15 @@ export class SpeedSystem {
         this.oilGroup.add(oil);
     }
 
-    getOilPositions(): { x: number; y: number }[] {
-        return this.oilGroup
-            .getChildren()
-            .map((o) => o as Phaser.GameObjects.Sprite)
-            .map((o) => ({ x: o.x, y: o.y }));
-    }
-
     clearOilGroup() {
         this.oilGroup.clear(true, true);
+    }
+
+    getOilPositions(): { x: number; y: number }[] {
+        return this.oilGroup.getChildren().map((oil) => {
+            const sprite = oil as Oil;
+            return { x: sprite.x, y: sprite.y };
+        });
     }
 
     destroy(): void {

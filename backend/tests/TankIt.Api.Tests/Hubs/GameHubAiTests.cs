@@ -7,13 +7,21 @@ namespace TankIt.Api.Tests.Hubs;
 
 public sealed class GameHubAiTests
 {
-    private const string RoomId = HubFixture.DefaultRoomId;
+    // Local Play rooms carry the cpu- prefix; CPU-only rules key off it.
+    private const string RoomId = "cpu-test";
     private const string OtherConnectionId = "connection-b";
+
+    private static HubFixture NewFixture()
+    {
+        var fixture = new HubFixture();
+        fixture.SetupRoom(RoomId);
+        return fixture;
+    }
 
     [Fact]
     public async Task AddAiOpponents_FillsEveryFreeColorWithCpuSeats()
     {
-        var fixture = new HubFixture();
+        var fixture = NewFixture();
         var joined = await fixture.Hub.JoinRoom(RoomId, "blue", "single");
 
         var aiColors = await fixture.Hub.AddAiOpponents(RoomId);
@@ -35,7 +43,7 @@ public sealed class GameHubAiTests
     [Fact]
     public async Task AddAiOpponents_IsIdempotent()
     {
-        var fixture = new HubFixture();
+        var fixture = NewFixture();
         await fixture.Hub.JoinRoom(RoomId, "blue", "single");
 
         await fixture.Hub.AddAiOpponents(RoomId);
@@ -49,7 +57,7 @@ public sealed class GameHubAiTests
     [Fact]
     public async Task AddAiOpponents_RejectedWhenAnotherHumanIsSeated()
     {
-        var fixture = new HubFixture();
+        var fixture = NewFixture();
         await fixture.Hub.JoinRoom(RoomId, "blue", "single");
         await fixture.CreateHub(OtherConnectionId).JoinRoom(RoomId, "green", "single");
 
@@ -61,7 +69,7 @@ public sealed class GameHubAiTests
     [Fact]
     public async Task JoinRoom_OtherPlayerRejectedFromCpuRoom()
     {
-        var fixture = new HubFixture();
+        var fixture = NewFixture();
         await fixture.Hub.JoinRoom(RoomId, "blue", "single");
         await fixture.Hub.AddAiOpponents(RoomId);
 
@@ -74,7 +82,7 @@ public sealed class GameHubAiTests
     [Fact]
     public async Task JoinRoom_OwnerRejoin_ReturnsAiColors()
     {
-        var fixture = new HubFixture();
+        var fixture = NewFixture();
         await fixture.Hub.JoinRoom(RoomId, "blue", "single");
         await fixture.Hub.AddAiOpponents(RoomId);
 
@@ -89,7 +97,7 @@ public sealed class GameHubAiTests
     [Fact]
     public async Task StartMatch_BroadcastsAiColors()
     {
-        var fixture = new HubFixture();
+        var fixture = NewFixture();
         var joined = await fixture.Hub.JoinRoom(RoomId, "blue", "single");
         await fixture.Hub.AddAiOpponents(RoomId);
 
@@ -105,7 +113,7 @@ public sealed class GameHubAiTests
     [Fact]
     public async Task TankDestroy_CpuDeathsAreScored()
     {
-        var fixture = new HubFixture();
+        var fixture = NewFixture();
         var joined = await fixture.Hub.JoinRoom(RoomId, "blue", "single");
         await fixture.Hub.AddAiOpponents(RoomId);
         var championshipId = joined.ChampionshipId!.Value.ToString();
@@ -130,7 +138,7 @@ public sealed class GameHubAiTests
     [Fact]
     public async Task Championship_WithCpuOpponents_TargetsTenAndScoresCpuWinner()
     {
-        var fixture = new HubFixture();
+        var fixture = NewFixture();
         var joined = await fixture.Hub.JoinRoom(RoomId, "blue", "championship");
         await fixture.Hub.AddAiOpponents(RoomId);
         var championshipId = joined.ChampionshipId!.Value.ToString();

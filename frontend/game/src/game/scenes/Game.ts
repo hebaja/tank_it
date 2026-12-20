@@ -1,7 +1,5 @@
 import { Scene, Scenes, Tilemaps } from 'phaser';
-import { Tank, TankControl } from '../objects/Tank';
-import { AiController } from '../ai/AiController';
-import { SceneAiWorld } from '../ai/SceneAiWorld';
+import { Tank } from '../objects/Tank';
 import { Projectile } from '../objects/Projectile';
 import { ExplosionManager } from '../managers/ExplosionManager';
 import { Barrel } from '../objects/Barrel';
@@ -30,10 +28,15 @@ import type {
     MatchEndedPayload,
     MatchStartedPayload,
     ChampionshipFinishedPayload,
+    BotRosterPayload,
 } from '../../net/contracts';
 import { MusicTrack, SoundManager } from '../managers/SoundManager';
 import { redirectToLobby } from '../../net/lobbyRedirect';
 import { SoundPanel } from '../objects/SoundPanel';
+import type { CombatWorld } from '../ai/combat';
+import { NeuralCombatManager } from '../ai/NeuralCombatManager';
+import { AiController } from '../ai/AiController';
+import { SceneAiWorld } from '../ai/SceneAiWorld';
 
 export class Game extends Scene {
     barrelGroup: Phaser.Physics.Arcade.Group;
@@ -41,32 +44,42 @@ export class Game extends Scene {
     projectileGroup: Phaser.Physics.Arcade.Group;
     matchManager: MatchManager;
     speedSystem: SpeedSystem;
-    private explosionManager: ExplosionManager;
-    private deathWallManager: DeathWallManager;
+    protected explosionManager: ExplosionManager;
+    protected deathWallManager: DeathWallManager;
     private networkManager: NetworkManager;
     private soundManager: SoundManager;
-    private tankRoster: Map<string, Tank>;
-    private spawnPoints: Map<Color, { x: number; y: number; angle: number }> =
+    protected tankRoster: Map<string, Tank>;
+    protected spawnPoints: Map<Color, { x: number; y: number; angle: number }> =
         new Map();
-    private barrelPos: Position[] = [];
-    private map: Tilemaps.Tilemap;
-    private blocksLayer: Tilemaps.TilemapLayer | Tilemaps.TilemapGPULayer;
-    private blocksHardLayer: Tilemaps.TilemapLayer | Tilemaps.TilemapGPULayer;
+    protected barrelPos: Position[] = [];
+    protected map: Tilemaps.Tilemap;
+    protected blocksLayer: Tilemaps.TilemapLayer | Tilemaps.TilemapGPULayer;
+    protected blocksHardLayer: Tilemaps.TilemapLayer | Tilemaps.TilemapGPULayer;
     private isShuttingDown: boolean = false;
-    private blocksInitialState: number[][];
+    protected blocksInitialState: number[][];
     private musicTrack: MusicTrack;
     private championshipId: string;
     private activeColors: Set<Color> | null = null;
-    /** CPU seats in this room, simulated by this client. */
-    private aiColors: Set<Color> = new Set();
+    private neuralManager?: NeuralCombatManager;
+    private aiColors = new Set<string>();
+    /** Rule-based CPU brains for the solo `cpu-` room. */
     private aiWorld: SceneAiWorld;
+    private orphanColors = new Set<string>();
+    private clientConnectionId?: string;
+    private networkLost = false;
 
-    constructor() {
-        super('Game');
+    protected networkEnabled = true;
+    protected presentationEnabled = true;
+    protected arenaGeneration = 0;
+    protected combatStartedAt = 0;
+
+    constructor(key = 'Game') {
+        super(key);
     }
 
     init() {
         this.isShuttingDown = false;
+        this.networkLost = false;
         this.musicTrack = SoundManager.pickMusicTrack();
     }
 
@@ -85,8 +98,10 @@ export class Game extends Scene {
         Barrel.preload(this);
         SpeedSystem.preload(this);
         AmmoGauge.preload(this);
-        SoundManager.preload(this);
-        SoundPanel.preload(this);
+        if (this.presentationEnabled) {
+            SoundManager.preload(this);
+            SoundPanel.preload(this);
+        }
     }
 
     create() {
@@ -111,6 +126,12 @@ export class Game extends Scene {
 
         this.events.on(GameEvent.TankMoved, this.handleTankMoved, this);
         this.events.on(GameEvent.RoomJoined, this.handleRoomJoined, this);
+        this.events.on(GameEvent.NetworkLost, this.handleNetworkLost, this);
+        this.events.on(
+            GameEvent.BotRosterChanged,
+            this.handleBotRosterChanged,
+            this,
+        );
         this.events.on(GameEvent.MatchStarted, this.handleMatchStarted, this);
         this.events.on(GameEvent.DeathWallStep, this.handleDeathWallStep, this);
         this.events.on(
@@ -161,12 +182,11 @@ export class Game extends Scene {
             this.handleProjectileFireFailed,
             this,
         );
-        this.networkManager = new NetworkManager(this);
-
-        new SoundPanel(this);
+        if (this.networkEnabled) this.networkManager = new NetworkManager(this);
+        if (this.presentationEnabled) new SoundPanel(this);
     }
 
-    private createMap() {
+    protected createMap() {
         const map = this.make.tilemap({ key: 'level' });
 
         if (!map) throw new Error('Map could not be initialized');
@@ -224,15 +244,25 @@ export class Game extends Scene {
         return { map, tanksSpawnLayer };
     }
 
-    private createManagers() {
+    protected createManagers() {
         this.matchManager = new MatchManager(this);
         this.matchManager.reset();
         this.explosionManager = new ExplosionManager(this);
         this.speedSystem = new SpeedSystem(this, this.tankGroup);
-        this.soundManager = new SoundManager(this, this.musicTrack);
+        if (this.networkEnabled)
+            this.neuralManager = new NeuralCombatManager(
+                this,
+                () =>
+                    [...this.tankRoster.values()].filter((t) =>
+                        this.aiColors.has(t.getColor()),
+                    ),
+                () => this.readCombatWorld(),
+            );
+        if (this.presentationEnabled)
+            this.soundManager = new SoundManager(this, this.musicTrack);
     }
 
-    private createBarrels(map: Tilemaps.Tilemap) {
+    protected createBarrels(map: Tilemaps.Tilemap) {
         this.barrelGroup.clear(true, true);
 
         const barrels = Barrel.generateRandomBarrels(this, this.barrelPos, map);
@@ -244,13 +274,13 @@ export class Game extends Scene {
         );
     }
 
-    private createGroups() {
+    protected createGroups() {
         this.projectileGroup = this.physics.add.group();
         this.barrelGroup = this.physics.add.group();
         this.tankGroup = this.physics.add.group();
     }
 
-    private createCollisions() {
+    protected createCollisions() {
         this.registerPassiveColliders();
         this.registerActiveColliders();
     }
@@ -312,8 +342,10 @@ export class Game extends Scene {
             (p, b) => {
                 const proj = p as Projectile;
                 const barrel = b as Barrel;
+                if (!proj.active || !barrel.active) return;
 
                 if (proj.getOwner()?.getIsLocal()) {
+                    this.onCombatEvent('barrel', proj.getOwner(), barrel);
                     this.destroyBarrel(barrel);
                     this.events.emit(GameEvent.BarrelDestroy, {
                         roomId: sessionConfig.roomId,
@@ -334,11 +366,13 @@ export class Game extends Scene {
                 const owner = proj.getOwner();
                 if (owner === tank) return;
 
-                // Simulated here: the human's own tank or a CPU tank.
                 const isVictim = tank.getIsLocal();
                 const isKiller = owner?.getIsLocal() ?? false;
 
                 if (tank.active && (isVictim || isKiller)) {
+                    this.onCombatEvent('hit', owner, tank);
+                    if (isKiller) owner?.addReward(50);
+                    tank.addReward(-50);
                     this.events.emit(GameEvent.TankDestroy, {
                         roomId: sessionConfig.roomId,
                         championshipId: this.championshipId,
@@ -361,6 +395,8 @@ export class Game extends Scene {
                 const projA = p1 as Projectile;
                 const projB = p2 as Projectile;
                 if (!projA.active || !projB.active) return;
+                this.onCombatEvent('intercept', projA.getOwner(), projB);
+                this.onCombatEvent('intercept', projB.getOwner(), projA);
                 this.events.emit(GameEvent.Explosion, {
                     x: (projA.x + projB.x) / 2,
                     y: (projA.y + projB.y) / 2,
@@ -412,6 +448,8 @@ export class Game extends Scene {
     }
 
     private destroyBarrel(barrel: Barrel) {
+        const generation = this.arenaGeneration;
+        const { x, y } = barrel;
         this.events.emit(GameEvent.Explosion, {
             x: barrel.x,
             y: barrel.y,
@@ -419,11 +457,14 @@ export class Game extends Scene {
         });
         barrel.destroy();
         this.time.delayedCall(GAME_CONFIG.timing.oilSpawnDelay, () => {
-            this.speedSystem.addOil(barrel.x, barrel.y);
+            if (generation === this.arenaGeneration)
+                this.speedSystem.addOil(x, y);
         });
     }
 
-    private destroyTank(tank: Tank) {
+    protected destroyTank(tank: Tank) {
+        if (!tank.active) return;
+        this.onTankEliminated(tank);
         tank.destroy();
         this.events.emit(GameEvent.Explosion, {
             x: tank.x,
@@ -431,6 +472,104 @@ export class Game extends Scene {
             type: 'explosion',
         });
         this.matchManager.checkEnd(this.tankGroup);
+    }
+
+    protected onTankEliminated(_tank: Tank): void {
+        void _tank;
+    }
+
+    protected onCombatEvent(
+        _kind: 'hit' | 'barrel' | 'intercept',
+        _owner: Tank | null,
+        _target: Tank | Barrel | Projectile,
+    ): void {
+        void _kind;
+        void _owner;
+        void _target;
+    }
+
+    readCombatWorld(): CombatWorld {
+        const columns = this.map.width,
+            rows = this.map.height;
+        const deathStep = this.deathWallManager?.getStep() ?? -1;
+        const cells: number[] = Array.from(
+            { length: columns * rows },
+            (_, i) => {
+                const x = i % columns,
+                    y = Math.floor(i / columns);
+                if (
+                    Math.min(x, y, columns - 1 - x, rows - 1 - y) <
+                    Math.min(6, deathStep)
+                )
+                    return 3;
+                if ((this.blocksHardLayer.getTileAt(x, y)?.index ?? -1) !== -1)
+                    return 2;
+                return (this.blocksLayer.getTileAt(x, y)?.index ?? -1) !== -1
+                    ? 1
+                    : 0;
+            },
+        );
+        for (const item of this.barrelGroup.getChildren()) {
+            const barrel = item as Barrel;
+            if (!barrel.active) continue;
+            const index =
+                Math.floor(barrel.y / this.map.tileHeight) * columns +
+                Math.floor(barrel.x / this.map.tileWidth);
+            if (cells[index] === 0) cells[index] = 4;
+        }
+        return {
+            width: this.map.widthInPixels,
+            height: this.map.heightInPixels,
+            tileSize: this.map.tileWidth,
+            columns,
+            rows,
+            cells,
+            deathStep,
+            time: this.time.now - this.combatStartedAt,
+            oils: this.speedSystem.getOilPositions(),
+            tanks: this.tankGroup
+                .getChildren()
+                .filter((t) => t.active)
+                .map((t) => {
+                    const tank = t as Tank;
+                    const body = tank.body as Phaser.Physics.Arcade.Body;
+                    const velocity = tank.getCombatVelocity();
+                    return {
+                        id: tank.getColor(),
+                        x: tank.x,
+                        y: tank.y,
+                        angle: tank.angle,
+                        vx: velocity.x,
+                        vy: velocity.y,
+                        canFire: tank.canShoot(),
+                        ammo: tank.getAmmoFraction(),
+                        slow: tank.getIsSlow(),
+                        blocked:
+                            body.blocked.left ||
+                            body.blocked.right ||
+                            body.blocked.up ||
+                            body.blocked.down ||
+                            body.touching.left ||
+                            body.touching.right ||
+                            body.touching.up ||
+                            body.touching.down,
+                    };
+                }),
+            bullets: this.projectileGroup
+                .getChildren()
+                .filter((p) => p.active)
+                .map((p) => {
+                    const projectile = p as Projectile;
+                    const body = projectile.body as Phaser.Physics.Arcade.Body;
+                    return {
+                        x: projectile.x,
+                        y: projectile.y,
+                        ownerId: projectile.getOwner()?.getColor() ?? '',
+                        vx: body.velocity.x,
+                        vy: body.velocity.y,
+                    };
+                }),
+        };
     }
 
     private destroyProjectile(proj: Projectile) {
@@ -477,7 +616,11 @@ export class Game extends Scene {
                             y: tank.y,
                             type: GameEvent.Explosion,
                         });
-                        if (tank.active && tank.getIsLocal()) {
+                        if (
+                            tank.active &&
+                            (tank.getIsLocal() ||
+                                this.orphanColors.has(tank.getColor()))
+                        ) {
                             this.events.emit(GameEvent.TankDestroy, {
                                 roomId: sessionConfig.roomId,
                                 championshipId: this.championshipId,
@@ -496,14 +639,21 @@ export class Game extends Scene {
 
     shutdown() {
         this.isShuttingDown = true;
+        this.neuralManager?.destroy();
         this.explosionManager.destroy();
         this.deathWallManager?.destroy();
         this.speedSystem.destroy();
         this.events.off(GameEvent.TileDestroy);
-        this.networkManager.destroy();
+        this.networkManager?.destroy();
         this.soundManager?.destroy();
         this.events.off(GameEvent.TankMoved, this.handleTankMoved, this);
         this.events.off(GameEvent.RoomJoined, this.handleRoomJoined, this);
+        this.events.off(GameEvent.NetworkLost, this.handleNetworkLost, this);
+        this.events.off(
+            GameEvent.BotRosterChanged,
+            this.handleBotRosterChanged,
+            this,
+        );
         this.events.off(GameEvent.MatchStarted, this.handleMatchStarted, this);
         this.events.off(
             GameEvent.DeathWallStep,
@@ -558,7 +708,7 @@ export class Game extends Scene {
         );
     }
 
-    private collectSpawnPoints(tanksSpawnLayer: Tilemaps.ObjectLayer | null) {
+    protected collectSpawnPoints(tanksSpawnLayer: Tilemaps.ObjectLayer | null) {
         this.tankRoster = new Map();
         this.spawnPoints.clear();
 
@@ -586,12 +736,25 @@ export class Game extends Scene {
                 angle,
             });
         });
+        this.linkEnemyTanks();
+    }
+
+    /** AI aims at the other side; link blue and red once both tanks exist. */
+    private linkEnemyTanks() {
+        if (this.tankRoster.get(Color.blue) && this.tankRoster.get(Color.red)) {
+            const blueTank = this.tankRoster.get(Color.blue)!;
+            const redTank = this.tankRoster.get(Color.red)!;
+            blueTank.setEnemyTank(redTank);
+            redTank.setEnemyTank(blueTank);
+        }
     }
 
     private handleTankMoved = (payload: TankMovedPayload) =>
         this.tankRoster.get(payload.playerId)?.receiveRemoteState(payload);
 
     private handleRoomJoined = (payload: RoomJoinedPayload) => {
+        this.combatStartedAt = this.time.now;
+        this.clientConnectionId = payload.connectionId;
         this.barrelPos = payload.randomBarrelPositions;
         this.championshipId = payload.championshipId;
 
@@ -600,7 +763,10 @@ export class Game extends Scene {
             return;
         }
 
-        this.aiColors = new Set(payload.aiColors ?? []);
+        const playersByColor = new Map<string, PlayerInfo>();
+        for (const player of payload.players)
+            if (!playersByColor.has(player.color))
+                playersByColor.set(player.color, player);
 
         if (payload.matchState) {
             this.activeColors = new Set(
@@ -620,7 +786,10 @@ export class Game extends Scene {
                 }
 
                 const color = tankState.color as Color;
-                const tank = this.ensureTank(color);
+                const tank = this.ensureTank(
+                    color,
+                    color === sessionConfig.localColor,
+                );
                 if (tank) {
                     if (tankState.position && tankState.rotation != null)
                         tank.restoreState(
@@ -631,25 +800,22 @@ export class Game extends Scene {
                     tank.restoreAmmoState(tankState);
                 }
             }
-        } else {
-            const playersByColor = new Map<string, PlayerInfo>();
-            for (const player of payload.players)
-                if (!playersByColor.has(player.color))
-                    playersByColor.set(player.color, player);
-
-            if (playersByColor.size !== payload.players.length)
-                console.warn(
-                    `[RoomJoined] Duplicate player colors in room ${payload.roomId}; spawning one tank per color`,
-                );
-
-            for (const player of playersByColor.values())
-                this.ensureTank(player.color as Color)?.setAlpha(
-                    player.isConnected === false ? 0.45 : 1,
-                );
+        } else if (playersByColor.size !== payload.players.length) {
+            console.warn(
+                `[RoomJoined] Duplicate player colors in room ${payload.roomId}; spawning one tank per color`,
+            );
         }
 
-        for (const color of this.aiColors)
-            if (this.isActive(color)) this.ensureTank(color);
+        for (const player of playersByColor.values()) {
+            if (!this.isActive(player.color as Color)) continue;
+            this.configurePlayer(player);
+            if (!payload.matchState)
+                this.tankRoster
+                    .get(player.color as Color)
+                    ?.setAlpha(player.isConnected === false ? 0.45 : 1);
+        }
+
+        this.updateControllerPresence(payload.players);
 
         if (payload.mode === 'championship')
             this.events.emit(
@@ -697,7 +863,7 @@ export class Game extends Scene {
     private handlePlayerJoined = (payload: PlayerJoinedPayload) => {
         const color = payload.color as Color;
         if (!this.isActive(color) || payload.isAlive === false) return;
-        const tank = this.ensureTank(color);
+        const tank = this.ensureTank(color, false);
         if (tank) {
             if (payload.position && payload.rotation != null)
                 tank.restoreState(
@@ -726,17 +892,84 @@ export class Game extends Scene {
     private handlePlayerReconnected = (payload: PlayerDisconnectedPayload) =>
         this.tankRoster.get(payload.color)?.setAlpha(1);
 
+    /** Solo rooms created by Local Play (see `LobbyScreen`) are CPU-only. */
+    private isCpuRoom(): boolean {
+        return sessionConfig.roomId.startsWith('cpu-');
+    }
+
+    private configurePlayer(player: PlayerInfo) {
+        const local = player.isAi
+            ? player.controllerConnectionId === this.clientConnectionId
+            : player.color === sessionConfig.localColor;
+        const tank = this.ensureTank(player.color as Color, local);
+        if (!tank?.active) return;
+        tank.setLocallyControlled(local);
+        if (player.isAi && this.isCpuRoom()) {
+            // Local Play CPU: the rule-based brain drives it on this client.
+            tank.setControlMode('ai');
+            tank.setBrain(local ? new AiController(this.aiWorld) : undefined);
+            return;
+        }
+        if (player.isAi) this.aiColors.add(player.color);
+        tank.setControlMode(player.isAi ? 'external' : 'human');
+    }
+
+    private updateControllerPresence(players: PlayerInfo[]) {
+        const controlled = new Set(
+            players.filter((p) => p.controllerConnectionId).map((p) => p.color),
+        );
+        this.orphanColors = new Set(
+            [...this.tankRoster.keys()].filter(
+                (color) => !controlled.has(color),
+            ),
+        );
+    }
+
+    private handleNetworkLost = () => {
+        if (this.isShuttingDown || this.networkLost) return;
+        this.networkLost = true;
+        this.clientConnectionId = undefined;
+        this.neuralManager?.clear();
+        for (const color of this.aiColors) {
+            const tank = this.tankRoster.get(color);
+            if (tank?.active) tank.setLocallyControlled(false);
+        }
+        this.add
+            .text(
+                160,
+                420,
+                'Connection lost.\nReturn to the lobby to rejoin.',
+                {
+                    fontSize: '24px',
+                    color: '#ffffff',
+                    backgroundColor: '#8b0000',
+                },
+            )
+            .setScrollFactor(0)
+            .setDepth(10000);
+        this.scene.pause();
+    };
+
+    private handleBotRosterChanged = (payload: BotRosterPayload) => {
+        if (payload.roomId !== sessionConfig.roomId || !this.clientConnectionId)
+            return;
+        this.neuralManager?.clear();
+        for (const player of payload.players) {
+            if (this.isActive(player.color as Color))
+                this.configurePlayer(player);
+        }
+        this.updateControllerPresence(payload.players);
+    };
+
+    update() {
+        this.neuralManager?.update();
+    }
+
     private isActive(color: Color): boolean {
         return this.activeColors === null || this.activeColors.has(color);
     }
 
-    private controlFor(color: Color): TankControl {
-        if (color === sessionConfig.localColor) return 'keyboard';
-        if (this.aiColors.has(color)) return 'ai';
-        return 'remote';
-    }
-
-    private ensureTank(color: Color): Tank | undefined {
+    protected ensureTank(color: Color, isLocal: boolean): Tank | undefined {
         const existing = this.tankRoster.get(color);
 
         if (existing) return existing;
@@ -754,23 +987,27 @@ export class Game extends Scene {
             color,
             this.tankGroup,
             this.projectileGroup,
-            this.controlFor(color),
+            isLocal,
         );
-        if (tank.getControl() === 'ai')
-            tank.setBrain(new AiController(this.aiWorld));
         this.tankRoster.set(color, tank);
+        this.linkEnemyTanks();
 
         return tank;
     }
 
     private handleMatchStarted = (payload: MatchStartedPayload) => {
         if (this.isShuttingDown) return;
+        this.arenaGeneration++;
+        this.neuralManager?.clear();
+        this.aiColors.clear();
+        this.combatStartedAt = this.time.now;
+        this.matchManager.reset();
 
         this.scene.resume();
         this.scene.stop('Overlay');
         this.tankGroup.clear(true, true);
         this.tankRoster.clear();
-        this.projectileGroup.clear();
+        this.projectileGroup.clear(true, true);
         this.speedSystem.clearOilGroup();
         this.deathWallManager?.reset();
 
@@ -785,7 +1022,6 @@ export class Game extends Scene {
             payload.activeColors && payload.activeColors.length > 0
                 ? new Set(payload.activeColors)
                 : null;
-        if (payload.aiColors) this.aiColors = new Set(payload.aiColors);
 
         for (let row = 0; row < this.blocksInitialState.length; row++) {
             for (
@@ -816,15 +1052,14 @@ export class Game extends Scene {
         for (const player of playersByColor.values()) {
             const color = player.color as Color;
             if (!this.isActive(color)) continue;
-            this.ensureTank(color);
+            this.configurePlayer(player);
         }
+        this.updateControllerPresence(payload.players);
         if (payload.mode === 'championship')
             this.events.emit(
                 GameEvent.UpdateChampionshipSceneScore,
                 payload.tankScore,
             );
-        for (const color of this.aiColors)
-            if (this.isActive(color)) this.ensureTank(color);
     };
 
     private handleDeathWallStep = (p: DeathWallStepPayload) =>

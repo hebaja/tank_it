@@ -26,6 +26,14 @@ const fakeSignalR = vi.hoisted(() => {
         invokeResult: unknown = undefined;
         failNextSend: Error | null = null;
         reconnectedHandler?: () => void | Promise<void>;
+        reconnecting?: () => void;
+        closed?: () => void;
+        onreconnecting(callback: () => void) {
+            this.reconnecting = callback;
+        }
+        onclose(callback: () => void) {
+            this.closed = callback;
+        }
 
         start(): Promise<void> {
             this.startCalls += 1;
@@ -150,6 +158,19 @@ const roomJoined: RoomJoinedPayload = {
 };
 
 describe('GameHubConnection', () => {
+    it('invalidates the connection identity and notifies consumers on transport loss', async () => {
+        const hub = new GameHubConnection();
+        connection().invokeResult = roomJoined;
+        await hub.joinRoom('room-1', 'blue', 'single');
+        const lost = vi.fn();
+        hub.onConnectionLost(lost);
+        connection().reconnecting?.();
+        expect(lost).toHaveBeenCalledOnce();
+        expect(hub.getConnectionId()).toBeNull();
+        hub.offConnectionLost(lost);
+        connection().closed?.();
+        expect(lost).toHaveBeenCalledOnce();
+    });
     beforeEach(() => {
         fakeSignalR.instances.length = 0;
     });

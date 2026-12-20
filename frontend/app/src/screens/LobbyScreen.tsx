@@ -75,6 +75,7 @@ export function LobbyScreen({ local = false }: LobbyScreenProps) {
     const [readyPending, setReadyPending] = useState(false);
     const [starting, setStarting] = useState(false);
     const [localStarting, setLocalStarting] = useState(false);
+    const [changingBots, setChangingBots] = useState(false);
     const [checkingAvailability, setCheckingAvailability] = useState(false);
     const [availability, setAvailability] =
         useState<RoomAvailabilityPayload | null>(null);
@@ -357,6 +358,24 @@ export function LobbyScreen({ local = false }: LobbyScreenProps) {
             .finally(() => setStarting(false));
     }
 
+    /** Host adds or removes an AI seat; the room's LobbyUpdated broadcast refreshes the roster. */
+    async function changeBot(botColor: string, remove = false) {
+        const conn = hubRef.current;
+        if (!conn || !currentRoom || changingBots) return;
+        setChangingBots(true);
+        setError(null);
+        try {
+            if (remove) await conn.removeBot(currentRoom, botColor);
+            else await conn.addBot(currentRoom, botColor);
+        } catch (err) {
+            setError(
+                `Failed to update AI participants: ${hubErrorMessage(err)}`,
+            );
+        } finally {
+            setChangingBots(false);
+        }
+    }
+
     const joined = currentRoom !== '';
 
     if (local) {
@@ -492,8 +511,11 @@ export function LobbyScreen({ local = false }: LobbyScreenProps) {
                     myUserId={myUserId}
                     readyPending={readyPending}
                     starting={starting}
+                    changingBots={changingBots}
                     onToggleReady={() => void toggleReady()}
                     onStart={startMatch}
+                    onAddBot={(botColor) => void changeBot(botColor)}
+                    onRemoveBot={(botColor) => void changeBot(botColor, true)}
                     onLeave={() => void leaveRoom()}
                 />
             ) : (

@@ -19,6 +19,37 @@ namespace TankIt.Api.Tests.Integration;
 public sealed class GameHubIntegrationTests
 {
     [Fact]
+    public async Task Bots_UseRealSignalRLease_MovementAndOwnershipTransfer()
+    {
+        await using var host = await TestHubHost.StartAsync();
+        await using var first = host.CreateConnection();
+        await using var second = host.CreateConnection();
+        var room = Guid.NewGuid().ToString("N");
+        await first.StartAsync();
+        var joined = await first.InvokeAsync<RoomJoinedDto>("JoinRoom", room, "blue", "single");
+        await first.InvokeAsync<BotRosterDto>("AddBot", room, "red");
+        await second.StartAsync();
+        var peer = await second.InvokeAsync<RoomJoinedDto>("JoinRoom", room, "green", "single");
+        var firstLease = await first.InvokeAsync<BotRosterDto>("ClaimBotControl", room);
+        var secondLease = await second.InvokeAsync<BotRosterDto>("ClaimBotControl", room);
+        Assert.Equal(joined.ConnectionId, Assert.Single(firstLease.Players, p => p.IsAi).ControllerConnectionId);
+        Assert.Equal(joined.ConnectionId, Assert.Single(secondLease.Players, p => p.IsAi).ControllerConnectionId);
+        var request = new TankMoveRequest { RoomId = room, PlayerId = "red", Position = new PositionDto { X = 200, Y = 300 } };
+        await Assert.ThrowsAsync<Microsoft.AspNetCore.SignalR.HubException>(() => second.InvokeAsync("TankMove", request));
+        var moved = NewSignal<TankMoveRequest>(second, "TankMoved");
+        await first.InvokeAsync("TankMove", request);
+        Assert.Equal(200, (await moved.Task.WaitAsync(TimeSpan.FromSeconds(5))).Position.X);
+        var transferred = new TaskCompletionSource<BotRosterDto>(TaskCreationOptions.RunContinuationsAsynchronously);
+        second.On<BotRosterDto>("BotRosterChanged", roster =>
+        {
+            if (roster.Players.Any(p => p.IsAi && p.ControllerConnectionId == peer.ConnectionId)) transferred.TrySetResult(roster);
+        });
+        await first.StopAsync();
+        await transferred.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await second.InvokeAsync("TankMove", request);
+    }
+
+    [Fact]
     public async Task JoinStartAndLeave_ExchangeEventsAcrossRealSignalRConnections()
     {
         await using var host = await TestHubHost.StartAsync();

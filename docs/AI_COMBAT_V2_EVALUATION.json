@@ -1,0 +1,398 @@
+{
+    "reportVersion": 1,
+    "testedCodeCommit": "4b1573f",
+    "date": "2026-12-18",
+    "schema": "combat-v2",
+    "architecture": [36, 64, 64, 6],
+    "parameterCount": 6918,
+    "artifact": "frontend/game/public/models/combat-v2.json",
+    "artifactSha256": "e881961fad4b49c32d022154a7721607600088770bab0378cf870c2c593b58f4",
+    "sourceCheckpoint": "ai/runs/full-v2-mixed-curriculum-20261218/checkpoint.pt",
+    "sourceCheckpointSha256": "010d843e3586c6e2fa3f7dffcb46d0028e3a6e3878e258600c0f0640ce09624d",
+    "totalUpdates": 223880,
+    "totalDecisions": 224646,
+    "trainingApproach": "DQN with demonstrations, class-balanced imitation, and route-planner observations; no scripted inference fallback",
+    "selectedTrainingPhase": {
+        "run": "ai/runs/full-v2-mixed-curriculum-20261218",
+        "episodes": 500,
+        "updates": 91164,
+        "elapsedSeconds": 521.5274934610061,
+        "episodesByWallSchedule": {
+            "25000/10000": 375,
+            "1000/3000": 125
+        },
+        "config": {
+            "observation_size": 36,
+            "hidden_size": 64,
+            "combat_schema": "combat-v2",
+            "demonstration_steps": 25000,
+            "imitation_weight": 4,
+            "balance_imitation": true,
+            "gamma": 0.99,
+            "learning_rate": 0.0005,
+            "batch_size": 64,
+            "replay_capacity": 20000,
+            "learning_starts": 256,
+            "target_update_every": 200,
+            "epsilon_start": 1,
+            "epsilon_end": 0.05,
+            "epsilon_decay_steps": 25000,
+            "seed": 7
+        }
+    },
+    "evaluations": [
+        {
+            "run": "ai/runs/release-v2-four-scripted-20261218",
+            "scenarioSeed": 9999,
+            "policySeed": 42,
+            "players": 4,
+            "opponent": "scripted",
+            "simulation": "fixed-60hz",
+            "wallStartMs": 25000,
+            "wallIntervalMs": 10000,
+            "updatesDuringEvaluation": 0,
+            "demonstrationsUsed": 0,
+            "policies": {
+                "greedy": {
+                    "episodes": 100,
+                    "wins": 22,
+                    "losses": 78,
+                    "timeouts": 0,
+                    "win_rate": 0.22,
+                    "mean_return": -9.515,
+                    "mean_steps": 175.33
+                }
+            },
+            "perColor": {
+                "red": {
+                    "episodes": 27,
+                    "wins": 7
+                },
+                "blue": {
+                    "episodes": 22,
+                    "wins": 2
+                },
+                "green": {
+                    "episodes": 28,
+                    "wins": 6
+                },
+                "dark": {
+                    "episodes": 23,
+                    "wins": 7
+                }
+            },
+            "errors": []
+        },
+        {
+            "run": "ai/runs/release-v2-four-baseline-20261218",
+            "scenarioSeed": 9999,
+            "policySeed": 42,
+            "players": 4,
+            "opponent": "scripted",
+            "simulation": "fixed-60hz",
+            "wallStartMs": 25000,
+            "wallIntervalMs": 10000,
+            "updatesDuringEvaluation": 0,
+            "demonstrationsUsed": 0,
+            "policies": {
+                "random": {
+                    "episodes": 100,
+                    "wins": 3,
+                    "losses": 97,
+                    "timeouts": 0,
+                    "win_rate": 0.03,
+                    "mean_return": -57.315,
+                    "mean_steps": 185.99
+                }
+            },
+            "perColor": {
+                "red": {
+                    "episodes": 27,
+                    "wins": 0
+                },
+                "blue": {
+                    "episodes": 22,
+                    "wins": 2
+                },
+                "green": {
+                    "episodes": 28,
+                    "wins": 1
+                },
+                "dark": {
+                    "episodes": 23,
+                    "wins": 0
+                }
+            },
+            "errors": []
+        },
+        {
+            "run": "ai/runs/release-v2-duel-scripted-20261218",
+            "scenarioSeed": 9999,
+            "policySeed": 42,
+            "players": 2,
+            "opponent": "scripted",
+            "simulation": "fixed-60hz",
+            "wallStartMs": 25000,
+            "wallIntervalMs": 10000,
+            "updatesDuringEvaluation": 0,
+            "demonstrationsUsed": 0,
+            "policies": {
+                "greedy": {
+                    "episodes": 50,
+                    "wins": 28,
+                    "losses": 22,
+                    "timeouts": 0,
+                    "win_rate": 0.56,
+                    "mean_return": -0.42,
+                    "mean_steps": 156.06
+                }
+            },
+            "perColor": {
+                "red": {
+                    "episodes": 13,
+                    "wins": 6
+                },
+                "blue": {
+                    "episodes": 10,
+                    "wins": 6
+                },
+                "green": {
+                    "episodes": 14,
+                    "wins": 10
+                },
+                "dark": {
+                    "episodes": 13,
+                    "wins": 6
+                }
+            },
+            "errors": []
+        },
+        {
+            "run": "ai/runs/release-v2-three-scripted-20261218",
+            "scenarioSeed": 9999,
+            "policySeed": 42,
+            "players": 3,
+            "opponent": "scripted",
+            "simulation": "fixed-60hz",
+            "wallStartMs": 25000,
+            "wallIntervalMs": 10000,
+            "updatesDuringEvaluation": 0,
+            "demonstrationsUsed": 0,
+            "policies": {
+                "greedy": {
+                    "episodes": 50,
+                    "wins": 16,
+                    "losses": 34,
+                    "timeouts": 0,
+                    "win_rate": 0.32,
+                    "mean_return": -8.3,
+                    "mean_steps": 163.06
+                }
+            },
+            "perColor": {
+                "red": {
+                    "episodes": 13,
+                    "wins": 5
+                },
+                "blue": {
+                    "episodes": 10,
+                    "wins": 2
+                },
+                "green": {
+                    "episodes": 14,
+                    "wins": 4
+                },
+                "dark": {
+                    "episodes": 13,
+                    "wins": 5
+                }
+            },
+            "errors": []
+        },
+        {
+            "run": "ai/runs/release-v2-four-random-20261218",
+            "scenarioSeed": 9999,
+            "policySeed": 42,
+            "players": 4,
+            "opponent": "random",
+            "simulation": "fixed-60hz",
+            "wallStartMs": 25000,
+            "wallIntervalMs": 10000,
+            "updatesDuringEvaluation": 0,
+            "demonstrationsUsed": 0,
+            "policies": {
+                "greedy": {
+                    "episodes": 50,
+                    "wins": 27,
+                    "losses": 23,
+                    "timeouts": 0,
+                    "win_rate": 0.54,
+                    "mean_return": 34.27,
+                    "mean_steps": 462.48
+                }
+            },
+            "perColor": {
+                "red": {
+                    "episodes": 13,
+                    "wins": 10
+                },
+                "blue": {
+                    "episodes": 10,
+                    "wins": 4
+                },
+                "green": {
+                    "episodes": 14,
+                    "wins": 7
+                },
+                "dark": {
+                    "episodes": 13,
+                    "wins": 6
+                }
+            },
+            "errors": []
+        },
+        {
+            "run": "ai/runs/release-v2-stress-20261218",
+            "scenarioSeed": 9998,
+            "policySeed": 42,
+            "players": 4,
+            "opponent": "scripted",
+            "simulation": "fixed-60hz",
+            "wallStartMs": 1000,
+            "wallIntervalMs": 3000,
+            "updatesDuringEvaluation": 0,
+            "demonstrationsUsed": 0,
+            "policies": {
+                "greedy": {
+                    "episodes": 50,
+                    "wins": 7,
+                    "losses": 43,
+                    "timeouts": 0,
+                    "win_rate": 0.14,
+                    "mean_return": -38.55,
+                    "mean_steps": 91.5
+                }
+            },
+            "perColor": {
+                "green": {
+                    "episodes": 11,
+                    "wins": 3
+                },
+                "red": {
+                    "episodes": 11,
+                    "wins": 2
+                },
+                "blue": {
+                    "episodes": 17,
+                    "wins": 2
+                },
+                "dark": {
+                    "episodes": 11,
+                    "wins": 0
+                }
+            },
+            "errors": []
+        },
+        {
+            "run": "ai/runs/release-v2-realtime-20261218",
+            "scenarioSeed": 9999,
+            "policySeed": 42,
+            "players": 4,
+            "opponent": "scripted",
+            "simulation": "realtime",
+            "wallStartMs": 25000,
+            "wallIntervalMs": 10000,
+            "updatesDuringEvaluation": 0,
+            "demonstrationsUsed": 0,
+            "policies": {
+                "greedy": {
+                    "episodes": 10,
+                    "wins": 3,
+                    "losses": 7,
+                    "timeouts": 0,
+                    "win_rate": 0.3,
+                    "mean_return": 0.25,
+                    "mean_steps": 125.4
+                }
+            },
+            "perColor": {
+                "red": {
+                    "episodes": 2,
+                    "wins": 1
+                },
+                "blue": {
+                    "episodes": 2,
+                    "wins": 0
+                },
+                "green": {
+                    "episodes": 3,
+                    "wins": 2
+                },
+                "dark": {
+                    "episodes": 3,
+                    "wins": 0
+                }
+            },
+            "errors": []
+        }
+    ],
+    "readiness": "Ready for full matches as a basic neural opponent; not an unbeatable or fully server-authoritative agent.",
+    "verification": {
+        "ci": {
+            "result": "passed",
+            "command": "make ci",
+            "log": "ai/runs/release-v2-ci-final-20261218.log",
+            "gameTests": 140,
+            "appTests": 82,
+            "backendTests": 173,
+            "browserOptInSkippedInDefaultSuite": 1
+        },
+        "python": {
+            "result": "passed",
+            "tests": 38
+        },
+        "browserCapture": {
+            "result": "passed",
+            "nodeTests": 3,
+            "boundedMessagesTest": 250000
+        },
+        "productionBundleMatch": {
+            "result": "passed",
+            "rounds": 2,
+            "mode": "championship",
+            "seconds": 63,
+            "log": "ai/runs/release-v2-browser-fixed-20261218.log",
+            "humanKeyboard": true,
+            "neuralPolicyLoaded": true,
+            "botOwnershipTransferred": true,
+            "resultsPersisted": true,
+            "isolatedDatabase": "EF InMemory; no production database used"
+        },
+        "mechanics": {
+            "result": "passed",
+            "log": "ai/runs/release-v2-arena-final-20261218.log",
+            "destructibleMap": true,
+            "barrelOil": true,
+            "oilSlowdown": true,
+            "deathWall": true,
+            "keyboardReset": true,
+            "cleanRound": true
+        },
+        "telemetryResetSoak": {
+            "result": "passed",
+            "episodes": 1000,
+            "episodeSteps": 1,
+            "intentionalTruncations": 1000,
+            "run": "ai/runs/full-v2-capture-reset1000-20261218"
+        }
+    },
+    "limitations": [
+        "Evaluated on the existing map and its four fixed spawns; performance varies by color.",
+        "No quantitative human-opponent study; benchmark opponents were scripted or random.",
+        "Extreme early closing remains difficult: 7 wins in 50 held-out stress matches.",
+        "Inference uses a route-planner observation and a network trained with demonstrations, class-balanced imitation, and DQN.",
+        "A disconnected tab stops and must rejoin from the lobby; transparent full-state recovery is not implemented.",
+        "Bot leases are enforced but the existing physics remain client-authoritative; this is not a general anticheat system.",
+        "Local production-bundle tests passed; no remote push or deployment was performed."
+    ]
+}

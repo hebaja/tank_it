@@ -62,7 +62,10 @@ public class GameHub : Hub<IGameClient>
                 continue;
             }
 
-            player.IsConnected = false;
+            // GetRoomPlayers returns copies; mark the stored seat itself.
+            _rooms.MarkDisconnected(Context.ConnectionId);
+            // A dropped controller must hand the bot lease over now, not after the grace period.
+            _rooms.RefreshBotController(roomId);
             _reconnectGrace.Schedule(roomId, player.UserId, async () =>
             {
                 await ExpireDisconnectedPlayerAsync(roomId, player);
@@ -74,6 +77,7 @@ public class GameHub : Hub<IGameClient>
                 GracePeriodSeconds = (int)ReconnectGraceService.GracePeriod.TotalSeconds
             });
             await BroadcastLobbyAsync(roomId);
+            await Clients.Group(roomId).BotRosterChanged(BotRoster(roomId));
         }
 
         await base.OnDisconnectedAsync(exception);
@@ -171,6 +175,14 @@ public class GameHub : Hub<IGameClient>
         var admissionResult = AddParticipantResult.InvalidTransfer;
         LobbyError? AdmitParticipant()
         {
+            // A bot may own this color; TryJoin also checks seated AI players, this closes the race with AddBot.
+            lock (championship)
+            {
+                if (championship.Participants.Any(p => p.IsAi
+                    && string.Equals(p.TankColor, color, StringComparison.OrdinalIgnoreCase)))
+                    return LobbyError.ColorTaken;
+            }
+
             admissionResult = _championships.TryAddParticipant(
                 championship,
                 color,
@@ -422,6 +434,7 @@ public class GameHub : Hub<IGameClient>
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, roomId);
 
         await _rooms.TrackLeave(roomId, Context.ConnectionId);
+        await Clients.Group(roomId).BotRosterChanged(BotRoster(roomId));
 
         await Clients.OthersInGroup(roomId).PlayerLeft(new PlayerLeftDto
         {
@@ -505,10 +518,12 @@ public class GameHub : Hub<IGameClient>
             || !double.IsFinite(request.Rotation))
             return;
 
-        var player = _rooms.GetRoomPlayers(request.RoomId)
-            .FirstOrDefault(p => p.ConnectionId == Context.ConnectionId);
-        if (player is null || !string.Equals(player.Color, request.PlayerId, StringComparison.OrdinalIgnoreCase))
+        var color = ControlledColor(request.RoomId, request.PlayerId);
+        if (color is null)
+        {
+            ValidateBotActor(request.RoomId, request.PlayerId);
             return;
+        }
 
         if (_championships.TryGetByRoomId(request.RoomId, out var championship)
             && championship is not null)
@@ -524,14 +539,14 @@ public class GameHub : Hub<IGameClient>
                         return;
 
                     var participant = match.Participants.FirstOrDefault(
-                        p => string.Equals(p.TankColor, player.Color, StringComparison.OrdinalIgnoreCase));
+                        p => string.Equals(p.TankColor, color, StringComparison.OrdinalIgnoreCase));
                     if (participant is null || participant.IsDone)
                         return;
 
                     if (!_matchTankState.TryUpdatePosition(
                             request.RoomId,
                             match.Id,
-                            player.Color,
+                            color,
                             request.Position.X,
                             request.Position.Y,
                             request.Rotation))
@@ -541,6 +556,85 @@ public class GameHub : Hub<IGameClient>
         }
 
         await Clients.OthersInGroup(request.RoomId).TankMoved(request);
+    }
+
+    private BotRosterDto BotRoster(string roomId)
+        => new() { RoomId = roomId, Players = _rooms.GetRoomPlayers(roomId) };
+
+    private void RequireRoomMember(string roomId)
+    {
+        if (!_rooms.GetRoomPlayers(roomId).Any(p => !p.IsAi && p.ConnectionId == Context.ConnectionId))
+            throw new HubException("Only room members may manage AI participants");
+    }
+
+    public async Task<BotRosterDto> ClaimBotControl(string roomId)
+    {
+        RequireRoomMember(roomId);
+        _rooms.RegisterGameClient(roomId, Context.ConnectionId);
+        var roster = BotRoster(roomId);
+        await Clients.Group(roomId).BotRosterChanged(roster);
+        return roster;
+    }
+
+    public async Task<BotRosterDto> AddBot(string roomId, string color)
+    {
+        RequireRoomMember(roomId);
+        if (color is not ("blue" or "red" or "green" or "dark"))
+            throw new HubException("Invalid AI tank color");
+        var championship = await _championships.GetByRoomIdAsync(roomId)
+            ?? throw new HubException("Room championship was not found");
+        lock (championship)
+        {
+            if (championship.Status != ChampionshipStatus.Pending)
+                throw new HubException("AI participants can only change before the first match");
+            if (championship.Participants.Any(p => p.TankColor == color)
+                || _rooms.GetRoomPlayers(roomId).Any(p => p.Color == color))
+                throw new HubException("Tank color is already occupied");
+            if (championship.Participants.Count >= 4)
+                throw new HubException("The room already has four participants");
+            championship.Participants.Add(new ChampionshipParticipant
+            {
+                Id = Guid.NewGuid(),
+                ChampionshipId = championship.Id,
+                IsAi = true,
+                TankColor = color,
+                Username = "Tank AI",
+            });
+        }
+        await _championships.PersistAsync(championship);
+        await BroadcastLobbyAsync(roomId);
+        var roster = BotRoster(roomId);
+        await Clients.Group(roomId).BotRosterChanged(roster);
+        return roster;
+    }
+
+    public async Task<BotRosterDto> RemoveBot(string roomId, string color)
+    {
+        RequireRoomMember(roomId);
+        var championship = await _championships.GetByRoomIdAsync(roomId)
+            ?? throw new HubException("Room championship was not found");
+        lock (championship)
+        {
+            if (championship.Status != ChampionshipStatus.Pending)
+                throw new HubException("AI participants can only change before the first match");
+            var participant = championship.Participants.FirstOrDefault(p => p.IsAi && p.TankColor == color)
+                ?? throw new HubException("AI participant was not found");
+            championship.Participants.Remove(participant);
+        }
+        await _championships.PersistAsync(championship);
+        await BroadcastLobbyAsync(roomId);
+        var roster = BotRoster(roomId);
+        await Clients.Group(roomId).BotRosterChanged(roster);
+        return roster;
+    }
+
+    private void ValidateBotActor(string roomId, string color)
+    {
+        if (!_championships.TryGetByRoomId(roomId, out var championship) || championship is null) return;
+        lock (championship)
+            if (championship.Participants.Any(p => p.IsAi && p.TankColor == color)
+                && !_rooms.ControlsBots(roomId, Context.ConnectionId))
+                throw new HubException("This connection does not control the AI participant");
     }
 
     // TODO: Check removal of championshipId
@@ -589,8 +683,9 @@ public class GameHub : Hub<IGameClient>
         // The first start comes from the lobby: only the host, once everyone is
         // ready. Later starts (restart, next championship match) come from the game.
         var fromLobby = championship.Status == ChampionshipStatus.Pending;
-        // CPU seats count as opponents: a solo room with bots starts without the min-player or ready checks.
-        var hasCpuOpponents = championship.Participants.Any(p => p.IsAi);
+        // Local Play's CPU room starts without the min-player or ready checks. Lobby bot
+        // seats count toward the minimum and are ready, so the room still needs its humans ready.
+        var hasCpuOpponents = CpuRooms.Is(roomId) && championship.Participants.Any(p => p.IsAi);
         if (fromLobby && _rooms.TryBeginStart(roomId, CurrentUser().UserId, hasCpuOpponents) is LobbyError startError)
             throw new HubException(startError.ToMessage());
 
@@ -878,9 +973,28 @@ public class GameHub : Hub<IGameClient>
         };
     }
 
+    private string? ControlledColor(string roomId, string color)
+    {
+        var player = _rooms.GetRoomPlayers(roomId)
+            .FirstOrDefault(p => p.ConnectionId == Context.ConnectionId);
+        if (player is not null && string.Equals(player.Color, color, StringComparison.OrdinalIgnoreCase))
+            return player.Color;
+        return ControlsAiColor(roomId, color) ? color : null;
+    }
+
+    private bool ControlsAiColor(string roomId, string color)
+    {
+        if (!_championships.TryGetByRoomId(roomId, out var championship) || championship is null)
+            return false;
+        lock (championship)
+            return championship.Participants.Any(p => p.IsAi
+                && string.Equals(p.TankColor, color, StringComparison.OrdinalIgnoreCase))
+                && _rooms.ControlsBots(roomId, Context.ConnectionId);
+    }
+
     private bool CanCurrentPlayerFire(string roomId, string color)
     {
-        if (!IsRoomPlayer(roomId, color))
+        if (!IsRoomPlayer(roomId, color) && !ControlsAiColor(roomId, color))
             return false;
         if (!_championships.TryGetByRoomId(roomId, out var championship) || championship is null)
             return true;
@@ -924,6 +1038,8 @@ public class GameHub : Hub<IGameClient>
         if (string.IsNullOrWhiteSpace(request.RoomId))
             throw new HubException("roomId is required");
 
+        ValidateBotActor(request.RoomId, request.OwnerId);
+        ValidateBotActor(request.RoomId, request.Color);
         if (!CanCurrentPlayerFire(request.RoomId, request.Color))
             return;
 
@@ -935,6 +1051,8 @@ public class GameHub : Hub<IGameClient>
         if (string.IsNullOrWhiteSpace(request.RoomId))
             throw new HubException("roomId is required");
 
+        ValidateBotActor(request.RoomId, request.OwnerId);
+        ValidateBotActor(request.RoomId, request.Color);
         await Clients.OthersInGroup(request.RoomId).ProjectileDestroyed(request);
     }
 

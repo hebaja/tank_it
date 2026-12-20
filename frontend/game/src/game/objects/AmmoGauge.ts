@@ -130,6 +130,7 @@ export class AmmoGauge extends GameObjects.Container {
     }
 
     consumeGauge() {
+        if (!this.active || !this.scene) return;
         if (this.recharging || this.gaugeWidth <= 0) return;
         this.gaugeWidth -= HUD.drainPerShot;
         if (this.counter > 0) this.quantity.setText(`x${--this.counter}`);
@@ -170,7 +171,12 @@ export class AmmoGauge extends GameObjects.Container {
         return this.canFire;
     }
 
+    getAmmoFraction(): number {
+        return this.counter / HUD.initialAmmo;
+    }
+
     recharge() {
+        if (!this.active || !this.scene) return;
         this.recharging = true;
         if (this.alarmTween) this.alarmTween.stop();
         this.alarmOn = false;
@@ -210,6 +216,9 @@ export class AmmoGauge extends GameObjects.Container {
     }
 
     update() {
+        // An emitter may already have copied this callback before destroy()
+        // removed it during the same frame.
+        if (!this.active || !this.scene) return;
         if (
             this.gaugeWidth <= HUD.drainPerShot &&
             !this.alarmOn &&
@@ -225,6 +234,7 @@ export class AmmoGauge extends GameObjects.Container {
                 yoyo: true,
                 repeat: -1,
                 onUpdate: (counter) => {
+                    if (!this.active || !this.scene) return;
                     const c = Display.Color.Interpolate.ColorWithColor(
                         from,
                         to,

@@ -52,11 +52,6 @@ export class DeathWallManager {
         if (initialStep >= 0) this.catchUp(initialStep);
     }
 
-    /** Last applied step; -1 before the first one. */
-    getStep(): number {
-        return this.step;
-    }
-
     /** Number of rings the wall warns about before its final step. */
     static readonly rings = DEATH_WALL_RINGS;
 
@@ -97,6 +92,10 @@ export class DeathWallManager {
                 { isColliding: true },
             ).length > 0
         );
+    }
+
+    getStep(): number {
+        return this.step;
     }
 
     private catchUp(step: number) {

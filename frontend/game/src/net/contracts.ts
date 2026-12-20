@@ -17,6 +17,13 @@ export interface PlayerInfo {
     userId?: string;
     username?: string;
     isConnected?: boolean;
+    isAi?: boolean;
+    controllerConnectionId?: string | null;
+}
+
+export interface BotRosterPayload {
+    roomId: string;
+    players: PlayerInfo[];
 }
 
 export interface TankInfoPayload {

@@ -56,6 +56,12 @@ const sessionMock = vi.hoisted(() => ({
 const hubMock = vi.hoisted(() => {
     const hub = {
         onTankMoved: vi.fn(),
+        onBotRosterChanged: vi.fn(),
+        onConnectionLost: vi.fn(),
+        offConnectionLost: vi.fn(),
+        offBotRosterChanged: vi.fn(),
+        offPlayerJoined: vi.fn(),
+        claimBotControl: vi.fn(),
         onMatchStarted: vi.fn(),
         onDeathWallStep: vi.fn(),
         onBlockDestroyed: vi.fn(),
@@ -83,7 +89,6 @@ const hubMock = vi.hoisted(() => {
         offMatchEnded: vi.fn(),
         offChampionshipFinished: vi.fn(),
         offProjectileFireFailed: vi.fn(),
-        offPlayerJoined: vi.fn(),
         offPlayerDisconnected: vi.fn(),
         offPlayerReconnected: vi.fn(),
         sendTankMove: vi.fn(),
@@ -168,10 +173,27 @@ function createScene() {
 }
 
 describe('NetworkManager projectile lifecycle', () => {
+    it('forwards connection loss and removes the exact lifecycle callback on teardown', () => {
+        const scene = createScene(),
+            manager = new NetworkManager(scene),
+            lost = vi.fn();
+        scene.events.on(GameEvent.NetworkLost, lost);
+        const callback = hubMock.hub.onConnectionLost.mock.calls[0][0];
+        callback();
+        callback();
+        expect(lost).toHaveBeenCalledOnce();
+        expect(hubMock.hub.stop).toHaveBeenCalledOnce();
+        manager.destroy();
+        expect(hubMock.hub.offConnectionLost).toHaveBeenCalledWith(callback);
+    });
     beforeEach(() => {
         vi.clearAllMocks();
         hubMock.hub.start.mockResolvedValue(undefined);
         hubMock.hub.joinRoom.mockResolvedValue(roomJoined);
+        hubMock.hub.claimBotControl.mockResolvedValue({
+            roomId: roomJoined.roomId,
+            players: roomJoined.players,
+        });
         hubMock.hub.stop.mockResolvedValue(undefined);
         hubMock.hub.leaveRoom.mockResolvedValue(undefined);
         hubMock.hub.finishChampionship.mockResolvedValue(undefined);
@@ -245,7 +267,8 @@ describe('NetworkManager projectile lifecycle', () => {
 
         const joined = await manager.ready;
 
-        expect(joined).toBe(roomJoined);
+        expect(joined).toEqual(roomJoined);
+        expect(hubMock.hub.claimBotControl).toHaveBeenCalledWith('room-1');
         expect(joinedListener).toHaveBeenCalledWith(roomJoined);
         expect(manager.getConnectionId()).toBe('connection-a');
         expect(hubMock.hub.joinRoom).toHaveBeenCalledWith(
