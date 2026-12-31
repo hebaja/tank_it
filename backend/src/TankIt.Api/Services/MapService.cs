@@ -1,111 +1,91 @@
 namespace TankIt.Api.Services;
 
 using System.Reflection;
-using System.Text.Json;
+using DotTiled;
+using DotTiled.Serialization;
 using TankIt.Api.Hubs.Dtos;
 using TankIt.Api.Models;
 
+/// <summary>
+/// Loads the arena from the same Tiled map the game draws, which is embedded in
+/// this assembly. Walls are the tiles of the "blocks" and "blocks_hard" layers.
+/// </summary>
 public class MapService
 {
-    private const int TILE_EMPTY = 0;
-    private const int MAP_SIZE = 15;
+    private const string MapResource = "TankIt.Api.Data.Map.tanks_map.json";
+    private const int BarrelCount = 10;
 
-    private List<(int x, int y)> FreeTilePositions { get; }
+    private readonly (int X, int Y)[] _freeTiles;
+
+    public ArenaMap Arena { get; }
 
     public MapService()
     {
-        var assembly = Assembly.GetExecutingAssembly();
-        using var stream = assembly.GetManifestResourceStream("TankIt.Api.Data.Map.tanks_map.json")
-            ?? throw new FileNotFoundException("Embedded resource tanks_map.json was not found");
-        using var reader = new StreamReader(stream);
-        var json = reader.ReadToEnd();
-
-        var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-        var mapData = JsonSerializer.Deserialize<MapFileData>(json, options)
-            ?? throw new InvalidOperationException("Failed to deserialize map data");
-
-        var Blocks = ParseLayer(mapData, "blocks");
-        var BlocksHard = ParseLayer(mapData, "blocks_hard");
-        var TanksSpawn = ParseObjectLayer(mapData, "tanks_spawn");
-        FreeTilePositions = GenerateRandomPositions(Blocks, BlocksHard, TanksSpawn);
+        Arena = ReadArena(ReadMap());
+        _freeTiles = [.. FreeTiles(Arena)];
     }
 
-    public BarrelPositionsDto[] GetRandomPositions()
+    /// <summary>Picks the tiles where the barrels of a match appear.</summary>
+    public BarrelPositionsDto[] GetRandomPositions() =>
+        [.. _freeTiles
+            .OrderBy(_ => Random.Shared.Next())
+            .Take(BarrelCount)
+            .Select(tile => new BarrelPositionsDto(tile.X, tile.Y))];
+
+    private static Map ReadMap()
     {
-        Random random = new();
+        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(MapResource)
+            ?? throw new FileNotFoundException($"Embedded resource {MapResource} was not found");
+        using var text = new StreamReader(stream);
 
-        var positions = FreeTilePositions.OrderBy(pos => random.Next())
-            .Take(10)
-            .Select(pos => new BarrelPositionsDto(pos.x, pos.y))
-            .ToArray();
-
-        return positions;
+        // The map is a single file: its tileset is embedded and it uses no templates.
+        using var reader = new MapReader(
+            text.ReadToEnd(),
+            source => throw new NotSupportedException($"External tileset '{source}' in {MapResource}"),
+            source => throw new NotSupportedException($"Object template '{source}' in {MapResource}"),
+            _ => Optional.Empty);
+        return reader.ReadMap();
     }
 
-    private static List<(int x, int y)> GenerateRandomPositions(MapTile[,] blocks, MapTile[,] blocksHard, MapTile[,] tanksSpawn)
+    private static ArenaMap ReadArena(Map map) => new(
+        map.Width,
+        map.Height,
+        map.TileWidth,
+        ReadWalls(map, "blocks"),
+        ReadWalls(map, "blocks_hard"),
+        ReadSpawns(map));
+
+    private static bool[,] ReadWalls(Map map, string layerName)
     {
-        var positions = new List<(int x, int y)>();
+        var layer = Layer<TileLayer>(map, layerName);
+        var walls = new bool[map.Width, map.Height];
 
-        for (int y = 0; y < MAP_SIZE; y++)
-        {
-            for (int x = 0; x < MAP_SIZE; x++)
-            {
-                if (blocks[x, y].Type == TileType.Empty && blocksHard[x, y].Type == TileType.Empty && tanksSpawn[x, y].Type == TileType.Empty)
-                    positions.Add((x, y));
-            }
-        }
+        for (var y = 0; y < map.Height; y++)
+            for (var x = 0; x < map.Width; x++)
+                walls[x, y] = layer.GetGlobalTileIDAtCoord(x, y) != 0;
 
-        return positions;
+        return walls;
     }
 
-    private static MapTile[,] ParseLayer(MapFileData mapData, string layerName)
+    private static Dictionary<string, TankSpawn> ReadSpawns(Map map) =>
+        Layer<ObjectLayer>(map, "tanks_spawn").Objects.ToDictionary(
+            spawn => spawn.GetProperty<StringProperty>("type_color").Value,
+            spawn => new TankSpawn(spawn.X, spawn.Y, spawn.GetProperty<IntProperty>("angle").Value));
+
+    private static T Layer<T>(Map map, string name) where T : BaseLayer =>
+        map.Layers.OfType<T>().FirstOrDefault(layer => layer.Name == name)
+            ?? throw new InvalidOperationException(
+                $"Layer '{name}' not found. Available: {string.Join(", ", map.Layers.Select(l => l.Name))}");
+
+    private static IEnumerable<(int X, int Y)> FreeTiles(ArenaMap arena)
     {
-        var layer = mapData.Layers.FirstOrDefault(l => l.Name == layerName)
-            ?? throw new InvalidOperationException($"Layer '{layerName}' not found. Available: {string.Join(", ", mapData.Layers.Select(l => l.Name))}");
-        var result = new MapTile[layer.Width, layer.Height];
+        var spawnTiles = arena.Spawns.Values
+            .Select(spawn => ((int)spawn.X / arena.TileSize, (int)spawn.Y / arena.TileSize))
+            .ToHashSet();
 
-        for (int y = 0; y < layer.Height; y++)
-        {
-            for (int x = 0; x < layer.Width; x++)
-            {
-                var tileId = (int)layer.Data[y * layer.Width + x];
-                result[x, y] = new MapTile(MapTileType(tileId), tileId);
-            }
-        }
-
-        return result;
+        for (var y = 0; y < arena.Height; y++)
+            for (var x = 0; x < arena.Width; x++)
+                if (!arena.IsBlock(x, y) && !arena.IsHardBlock(x, y) && !spawnTiles.Contains((x, y)))
+                    yield return (x, y);
     }
-
-    private static MapTile[,] ParseObjectLayer(MapFileData mapData, string layerName)
-    {
-        int width = 15;
-        int height = 15;
-
-        var layer = mapData.Layers.FirstOrDefault(l => l.Name == layerName)
-            ?? throw new InvalidOperationException($"Layer '{layerName}' not found. Available: {string.Join(", ", mapData.Layers.Select(l => l.Name))}");
-        var result = new MapTile[width, height];
-
-        for (int y = 0; y < height; y++)
-        {
-            for (int x = 0; x < width; x++)
-                result[x, y] = new MapTile(TileType.Empty, TILE_EMPTY);
-        }
-
-        foreach (var obj in layer.Objects)
-        {
-            var tileX = (int)(obj.X / 64);
-            var tileY = (int)(obj.Y / 64);
-            result[tileX, tileY] = new MapTile(TileType.PlayerSpawn, obj.Id);
-        }
-
-        return result;
-    }
-
-    private static TileType MapTileType(int id) => id switch
-    {
-        TILE_EMPTY => TileType.Empty,
-        >= 98 and <= 109 => TileType.Block,
-        >= 52 and <= 74 => TileType.BlockHard,
-        _ => TileType.Background
-    };
 }
