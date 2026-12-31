@@ -58,6 +58,9 @@ backend/
         │                        Championship, ChampionshipParticipant, ...)
         ├── Services/MapService.cs  loads the arena (walls, spawn points) with DotTiled from
         │                        the game's own `tanks_map.json`, embedded at build time
+        ├── Simulation/          the match rules for online play: movement, shots, oil and
+        │                        death wall at 60 ticks per second, with no network code
+        │                        (not connected to `GameHub` yet)
         ├── Controllers/         REST endpoints (Auth, Health, Championship; more as
         │                        features land)
         └── Dockerfile

@@ -1,3 +1,7 @@
+/**
+ * Rules of the match in the browser. The server has its own copy for online
+ * play in `backend/src/TankIt.Api/Simulation/MatchRules.cs`: change both.
+ */
 export const GAME_CONFIG = {
     depth: {
         background: 0,
