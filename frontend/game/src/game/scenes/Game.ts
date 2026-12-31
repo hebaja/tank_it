@@ -33,7 +33,6 @@ import type {
 import { MusicTrack, SoundManager } from '../managers/SoundManager';
 import { redirectToLobby } from '../../net/lobbyRedirect';
 import { SoundPanel } from '../objects/SoundPanel';
-import type { CombatWorld } from '../ai/combat';
 import { AiController } from '../ai/AiController';
 import { SceneAiWorld } from '../ai/SceneAiWorld';
 
@@ -67,9 +66,7 @@ export class Game extends Scene {
     private networkLost = false;
 
     protected networkEnabled = true;
-    protected presentationEnabled = true;
     protected arenaGeneration = 0;
-    protected combatStartedAt = 0;
 
     constructor(key = 'Game') {
         super(key);
@@ -96,10 +93,8 @@ export class Game extends Scene {
         Barrel.preload(this);
         SpeedSystem.preload(this);
         AmmoGauge.preload(this);
-        if (this.presentationEnabled) {
-            SoundManager.preload(this);
-            SoundPanel.preload(this);
-        }
+        SoundManager.preload(this);
+        SoundPanel.preload(this);
     }
 
     create() {
@@ -181,7 +176,7 @@ export class Game extends Scene {
             this,
         );
         if (this.networkEnabled) this.networkManager = new NetworkManager(this);
-        if (this.presentationEnabled) new SoundPanel(this);
+        new SoundPanel(this);
     }
 
     protected createMap() {
@@ -247,8 +242,7 @@ export class Game extends Scene {
         this.matchManager.reset();
         this.explosionManager = new ExplosionManager(this);
         this.speedSystem = new SpeedSystem(this, this.tankGroup);
-        if (this.presentationEnabled)
-            this.soundManager = new SoundManager(this, this.musicTrack);
+        this.soundManager = new SoundManager(this, this.musicTrack);
     }
 
     protected createBarrels(map: Tilemaps.Tilemap) {
@@ -334,7 +328,6 @@ export class Game extends Scene {
                 if (!proj.active || !barrel.active) return;
 
                 if (proj.getOwner()?.getIsLocal()) {
-                    this.onCombatEvent('barrel', proj.getOwner(), barrel);
                     this.destroyBarrel(barrel);
                     this.events.emit(GameEvent.BarrelDestroy, {
                         roomId: sessionConfig.roomId,
@@ -359,9 +352,6 @@ export class Game extends Scene {
                 const isKiller = owner?.getIsLocal() ?? false;
 
                 if (tank.active && (isVictim || isKiller)) {
-                    this.onCombatEvent('hit', owner, tank);
-                    if (isKiller) owner?.addReward(50);
-                    tank.addReward(-50);
                     this.events.emit(GameEvent.TankDestroy, {
                         roomId: sessionConfig.roomId,
                         championshipId: this.championshipId,
@@ -384,8 +374,6 @@ export class Game extends Scene {
                 const projA = p1 as Projectile;
                 const projB = p2 as Projectile;
                 if (!projA.active || !projB.active) return;
-                this.onCombatEvent('intercept', projA.getOwner(), projB);
-                this.onCombatEvent('intercept', projB.getOwner(), projA);
                 this.events.emit(GameEvent.Explosion, {
                     x: (projA.x + projB.x) / 2,
                     y: (projA.y + projB.y) / 2,
@@ -453,7 +441,6 @@ export class Game extends Scene {
 
     protected destroyTank(tank: Tank) {
         if (!tank.active) return;
-        this.onTankEliminated(tank);
         tank.destroy();
         this.events.emit(GameEvent.Explosion, {
             x: tank.x,
@@ -461,104 +448,6 @@ export class Game extends Scene {
             type: 'explosion',
         });
         this.matchManager.checkEnd(this.tankGroup);
-    }
-
-    protected onTankEliminated(_tank: Tank): void {
-        void _tank;
-    }
-
-    protected onCombatEvent(
-        _kind: 'hit' | 'barrel' | 'intercept',
-        _owner: Tank | null,
-        _target: Tank | Barrel | Projectile,
-    ): void {
-        void _kind;
-        void _owner;
-        void _target;
-    }
-
-    readCombatWorld(): CombatWorld {
-        const columns = this.map.width,
-            rows = this.map.height;
-        const deathStep = this.deathWallManager?.getStep() ?? -1;
-        const cells: number[] = Array.from(
-            { length: columns * rows },
-            (_, i) => {
-                const x = i % columns,
-                    y = Math.floor(i / columns);
-                if (
-                    Math.min(x, y, columns - 1 - x, rows - 1 - y) <
-                    Math.min(6, deathStep)
-                )
-                    return 3;
-                if ((this.blocksHardLayer.getTileAt(x, y)?.index ?? -1) !== -1)
-                    return 2;
-                return (this.blocksLayer.getTileAt(x, y)?.index ?? -1) !== -1
-                    ? 1
-                    : 0;
-            },
-        );
-        for (const item of this.barrelGroup.getChildren()) {
-            const barrel = item as Barrel;
-            if (!barrel.active) continue;
-            const index =
-                Math.floor(barrel.y / this.map.tileHeight) * columns +
-                Math.floor(barrel.x / this.map.tileWidth);
-            if (cells[index] === 0) cells[index] = 4;
-        }
-        return {
-            width: this.map.widthInPixels,
-            height: this.map.heightInPixels,
-            tileSize: this.map.tileWidth,
-            columns,
-            rows,
-            cells,
-            deathStep,
-            time: this.time.now - this.combatStartedAt,
-            oils: this.speedSystem.getOilPositions(),
-            tanks: this.tankGroup
-                .getChildren()
-                .filter((t) => t.active)
-                .map((t) => {
-                    const tank = t as Tank;
-                    const body = tank.body as Phaser.Physics.Arcade.Body;
-                    const velocity = tank.getCombatVelocity();
-                    return {
-                        id: tank.getColor(),
-                        x: tank.x,
-                        y: tank.y,
-                        angle: tank.angle,
-                        vx: velocity.x,
-                        vy: velocity.y,
-                        canFire: tank.canShoot(),
-                        ammo: tank.getAmmoFraction(),
-                        slow: tank.getIsSlow(),
-                        blocked:
-                            body.blocked.left ||
-                            body.blocked.right ||
-                            body.blocked.up ||
-                            body.blocked.down ||
-                            body.touching.left ||
-                            body.touching.right ||
-                            body.touching.up ||
-                            body.touching.down,
-                    };
-                }),
-            bullets: this.projectileGroup
-                .getChildren()
-                .filter((p) => p.active)
-                .map((p) => {
-                    const projectile = p as Projectile;
-                    const body = projectile.body as Phaser.Physics.Arcade.Body;
-                    return {
-                        x: projectile.x,
-                        y: projectile.y,
-                        ownerId: projectile.getOwner()?.getColor() ?? '',
-                        vx: body.velocity.x,
-                        vy: body.velocity.y,
-                    };
-                }),
-        };
     }
 
     private destroyProjectile(proj: Projectile) {
@@ -724,24 +613,12 @@ export class Game extends Scene {
                 angle,
             });
         });
-        this.linkEnemyTanks();
-    }
-
-    /** AI aims at the other side; link blue and red once both tanks exist. */
-    private linkEnemyTanks() {
-        if (this.tankRoster.get(Color.blue) && this.tankRoster.get(Color.red)) {
-            const blueTank = this.tankRoster.get(Color.blue)!;
-            const redTank = this.tankRoster.get(Color.red)!;
-            blueTank.setEnemyTank(redTank);
-            redTank.setEnemyTank(blueTank);
-        }
     }
 
     private handleTankMoved = (payload: TankMovedPayload) =>
         this.tankRoster.get(payload.playerId)?.receiveRemoteState(payload);
 
     private handleRoomJoined = (payload: RoomJoinedPayload) => {
-        this.combatStartedAt = this.time.now;
         this.clientConnectionId = payload.connectionId;
         this.barrelPos = payload.randomBarrelPositions;
         this.championshipId = payload.championshipId;
@@ -968,7 +845,6 @@ export class Game extends Scene {
             isLocal,
         );
         this.tankRoster.set(color, tank);
-        this.linkEnemyTanks();
 
         return tank;
     }
@@ -977,7 +853,6 @@ export class Game extends Scene {
         if (this.isShuttingDown) return;
         this.arenaGeneration++;
         this.aiColors.clear();
-        this.combatStartedAt = this.time.now;
         this.matchManager.reset();
 
         this.scene.resume();

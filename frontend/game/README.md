@@ -69,26 +69,6 @@ Two browsers that both use it see each other's actions 150 ms late. Use two wind
 that are both visible, because browsers slow down timers in hidden tabs. Production
 builds ignore the parameter.
 
-## Neural practice mode and training
-
-Matches no longer use the neural bots; only the practice and training pages do.
-The full-game model is `combat-v2`: 36 sensors → 64 → 64 → 6 action values.
-Inference runs in the browser using `public/models/combat-v2.json`; practice
-does not require a Python server. A route planner supplies a navigation sensor;
-the neural network selects actions. There is no hidden scripted fallback.
-If model loading/parity verification fails, bots stop and an English error is shown.
-
-For an offline arena, open `?practice=1&players=4` on the game URL (`players=2`
-and `players=3` also work). One color is human-controlled and the others use the
-model. Press R for a fresh round. This mode does not use the backend or a login.
-
-Training is separate: Python/PyTorch controls `FullArenaScene`, measures rewards,
-updates a replay buffer and exports trusted checkpoints. The original six-input
-stationary-target experiment remains available via `?training=1`; its checkpoints
-are not compatible with full combat. Detailed commands, results, limitations and
-the per-file/function study guide are in
-[`AI_TRAINING_IMPLEMENTATION.md`](../../docs/AI_TRAINING_IMPLEMENTATION.md).
-
 ## Multiplayer integration notes (for whoever picks this up)
 
 The match scene (`Game.ts`) simulates locally and relays movement/combat events

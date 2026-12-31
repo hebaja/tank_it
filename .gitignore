@@ -46,9 +46,3 @@ appsettings.*.local.json
 
 .agents
 skills-lock.json
-# Python
-.venv/
-__pycache__/
-*.py[cod]
-ai/runs/
-ai/checkpoints/

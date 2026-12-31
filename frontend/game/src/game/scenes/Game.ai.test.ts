@@ -5,10 +5,8 @@ const tankMock = vi.hoisted(() => {
         active = true;
         color: string;
         isLocal: boolean;
-        setEnemyTank = vi.fn();
         setControlMode = vi.fn();
         setBrain = vi.fn();
-        addReward = vi.fn();
         setLocallyControlled = vi.fn((value: boolean) => {
             this.isLocal = value;
         });
@@ -201,25 +199,7 @@ describe('Game AI integration after develop merge', () => {
         expect(tank.setBrain).not.toHaveBeenCalled();
     });
 
-    it.each([
-        [Color.blue, Color.red],
-        [Color.red, Color.blue],
-    ])('links AI enemies when tanks spawn in order %s, %s', (first, second) => {
-        const game = createGame();
-        game.ensureTank(first, first === Color.blue);
-        game.ensureTank(second, second === Color.blue);
-        const blue = game.tankRoster.get(Color.blue)!;
-        const red = game.tankRoster.get(Color.red)!;
-
-        expect(blue.setEnemyTank).toHaveBeenCalledWith(red);
-        expect(red.setEnemyTank).toHaveBeenCalledWith(blue);
-        expect(game.ensureTank(first, first === Color.blue)).toBe(
-            game.tankRoster.get(first),
-        );
-        expect(game.tankRoster.size).toBe(2);
-    });
-
-    it('awards local kill rewards only once while keeping the new destroy payload', () => {
+    it('reports a local kill only once', () => {
         const game = createGame();
         const owner = game.ensureTank(Color.blue, true);
         const victim = game.ensureTank(Color.red, false);
@@ -229,8 +209,10 @@ describe('Game AI integration after develop merge', () => {
         hit(projectile, victim);
         hit(projectile, victim);
 
-        expect(owner.addReward).toHaveBeenCalledExactlyOnceWith(50);
-        expect(victim.addReward).toHaveBeenCalledExactlyOnceWith(-50);
+        const reports = game.events.emit.mock.calls.filter(
+            ([event]) => event === GameEvent.TankDestroy,
+        );
+        expect(reports).toHaveLength(1);
         expect(game.events.emit).toHaveBeenCalledWith(
             GameEvent.TankDestroy,
             expect.objectContaining({
@@ -249,8 +231,6 @@ describe('Game AI integration after develop merge', () => {
 
         getHitCallback(game)({ getOwner: () => owner }, victim);
 
-        expect(owner.addReward).not.toHaveBeenCalled();
-        expect(victim.addReward).not.toHaveBeenCalled();
         expect(game.destroyTank).not.toHaveBeenCalled();
     });
 });
