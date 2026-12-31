@@ -56,6 +56,8 @@ backend/
         ├── Data/AppDbContext.cs EF Core DbContext, mirrors docs/database-schema.md
         ├── Models/              entity classes (User, Match, MatchParticipant,
         │                        Championship, ChampionshipParticipant, ...)
+        ├── Services/MapService.cs  loads the arena (walls, spawn points) with DotTiled from
+        │                        the game's own `tanks_map.json`, embedded at build time
         ├── Controllers/         REST endpoints (Auth, Health, Championship; more as
         │                        features land)
         └── Dockerfile
