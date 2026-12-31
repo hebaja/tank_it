@@ -253,40 +253,6 @@ function createTank(isLocal: boolean) {
 }
 
 describe('Tank', () => {
-    it('preserves external velocity instead of resetting it every update', () => {
-        const { tank } = createTank(true);
-        tank.setControlMode('external');
-        const velocity = vi.spyOn(tank, 'setVelocity');
-        const human = vi.spyOn(tank, 'humanControl');
-        const ai = vi.spyOn(tank, 'aiControl');
-        tank.update();
-        expect(velocity).not.toHaveBeenCalled();
-        expect(human).not.toHaveBeenCalled();
-        expect(ai).not.toHaveBeenCalled();
-    });
-
-    it('estimates remote combat velocity without driving the remote physics body', () => {
-        const { tank, scene } = createTank(false);
-        const payload = {
-            roomId: 'room-1',
-            playerId: 'blue',
-            position: { x: 100, y: 200 },
-            rotation: 90,
-            timestamp: 0,
-            sequence: 1,
-        };
-        tank.receiveRemoteState(payload);
-        scene.time.now = 100;
-        tank.receiveRemoteState({
-            ...payload,
-            position: { x: 110, y: 200 },
-            sequence: 2,
-        });
-        expect(tank.getCombatVelocity()).toEqual({ x: 100, y: 0 });
-        scene.time.now = 300;
-        expect(tank.getCombatVelocity()).toEqual({ x: 0, y: 0 });
-        expect(tank.body?.velocity.x).toBe(0);
-    });
     beforeEach(() => {
         vi.clearAllMocks();
         ammoMock.instances.length = 0;
@@ -406,7 +372,7 @@ describe('Tank', () => {
         const sent = vi.fn();
         scene.events.on(GameEvent.ProjectileFire, sent);
         tank.setLocallyControlled(true);
-        tank.setControlMode('external');
+        tank.setControlMode('ai');
         tank.fireRemoteProjectile(payload);
         expect(sent).not.toHaveBeenCalled();
         expect(ammo.consumeGauge).toHaveBeenCalledTimes(1);
@@ -511,51 +477,6 @@ describe('Tank', () => {
 
         expect(tank.angle).toBe(90);
         expect(scene.physics.velocityFromAngle).not.toHaveBeenCalled();
-    });
-
-    it('preserves normalized observations and the shortest aiming angle', () => {
-        const { tank } = createTank(true);
-        const enemy = createTank(false).tank;
-        enemy.y = 500;
-
-        expect(tank.getObservation(enemy)).toEqual([0.5, 0, 0.3, 1, 0, -0.5]);
-
-        tank.angle = 180;
-        enemy.x = 400;
-        enemy.y = 200;
-        expect(tank.getObservation(enemy)).toEqual([1, 0.3, 0, 1, 0, 0.5]);
-    });
-
-    it('consumes accumulated rewards only once', () => {
-        const { tank } = createTank(true);
-        tank.addReward(50);
-        tank.addReward(-10);
-
-        expect(tank.consumeReward()).toBe(40);
-        expect(tank.consumeReward()).toBe(0);
-    });
-
-    it('spaces aligned AI shots and stops acting when the enemy is destroyed', () => {
-        const { tank, scene } = createTank(true);
-        const enemy = createTank(false).tank;
-        tank.angle = 0;
-        enemy.y = 500;
-        tank.setEnemyTank(enemy);
-        const fire = vi.spyOn(tank, 'fire').mockImplementation(() => {});
-
-        tank.aiControl();
-        tank.aiControl();
-        expect(fire).toHaveBeenCalledTimes(1);
-
-        (scene.time as unknown as { now: number }).now = 300;
-        tank.aiControl();
-        expect(fire).toHaveBeenCalledTimes(2);
-        expect(tank.isEpisodeDone()).toBe(false);
-
-        enemy.destroy();
-        tank.aiControl();
-        expect(fire).toHaveBeenCalledTimes(2);
-        expect(tank.isEpisodeDone()).toBe(true);
     });
 
     it('applies the latest received state to remote tanks during update', () => {

@@ -5,8 +5,8 @@ const tankMock = vi.hoisted(() => {
         active = true;
         color: string;
         isLocal: boolean;
-        setEnemyTank = vi.fn();
-        addReward = vi.fn();
+        setControlMode = vi.fn();
+        setBrain = vi.fn();
         setLocallyControlled = vi.fn((value: boolean) => {
             this.isLocal = value;
         });
@@ -47,6 +47,7 @@ vi.mock('../../net/lobbyRedirect', () => ({ redirectToLobby: vi.fn() }));
 
 import { Color } from '../config/color';
 import { GameEvent } from '../config/events';
+import { AiController } from '../ai/AiController';
 import { Game } from './Game';
 
 type FakeTank = InstanceType<typeof tankMock.Tank>;
@@ -70,6 +71,11 @@ type GameHarness = {
         players: { color: string; controllerConnectionId?: string | null }[],
     ): void;
     handleNetworkLost(): void;
+    configurePlayer(player: {
+        color: string;
+        isAi: boolean;
+        controllerConnectionId?: string | null;
+    }): void;
 };
 
 function createGame(): GameHarness {
@@ -143,7 +149,6 @@ describe('Game AI integration after develop merge', () => {
     beforeEach(() => vi.clearAllMocks());
     it('revokes local bot physics and pauses once when its connection loses authority', () => {
         const game = createGame(),
-            clear = vi.fn(),
             pause = vi.fn();
         const text = {
             setScrollFactor: vi.fn().mockReturnThis(),
@@ -153,37 +158,48 @@ describe('Game AI integration after develop merge', () => {
             bot = game.ensureTank(Color.red, true);
         Object.assign(game, {
             aiColors: new Set([Color.red]),
-            neuralManager: { clear },
             scene: { pause },
             add: { text: vi.fn(() => text) },
         });
         game.handleNetworkLost();
         game.handleNetworkLost();
-        expect(clear).toHaveBeenCalledOnce();
         expect(pause).toHaveBeenCalledOnce();
         expect(bot.getIsLocal()).toBe(false);
         expect(human.getIsLocal()).toBe(true);
     });
 
-    it.each([
-        [Color.blue, Color.red],
-        [Color.red, Color.blue],
-    ])('links AI enemies when tanks spawn in order %s, %s', (first, second) => {
+    it('drives online bots with the rule-based brain on the lease holder only', () => {
         const game = createGame();
-        game.ensureTank(first, first === Color.blue);
-        game.ensureTank(second, second === Color.blue);
-        const blue = game.tankRoster.get(Color.blue)!;
-        const red = game.tankRoster.get(Color.red)!;
+        Object.assign(game, { clientConnectionId: 'me' });
+        const bot = {
+            color: Color.red,
+            isAi: true,
+            controllerConnectionId: 'me',
+        };
 
-        expect(blue.setEnemyTank).toHaveBeenCalledWith(red);
-        expect(red.setEnemyTank).toHaveBeenCalledWith(blue);
-        expect(game.ensureTank(first, first === Color.blue)).toBe(
-            game.tankRoster.get(first),
+        game.configurePlayer(bot);
+        const tank = game.tankRoster.get(Color.red)!;
+        expect(tank.setControlMode).toHaveBeenLastCalledWith('ai');
+        expect(tank.setBrain).toHaveBeenLastCalledWith(
+            expect.any(AiController),
         );
-        expect(game.tankRoster.size).toBe(2);
+        expect(tank.getIsLocal()).toBe(true);
+
+        // Another client takes over the bots.
+        game.configurePlayer({ ...bot, controllerConnectionId: 'other' });
+        expect(tank.setBrain).toHaveBeenLastCalledWith(undefined);
+        expect(tank.getIsLocal()).toBe(false);
     });
 
-    it('awards local kill rewards only once while keeping the new destroy payload', () => {
+    it('leaves human tanks without a brain', () => {
+        const game = createGame();
+        game.configurePlayer({ color: Color.blue, isAi: false });
+        const tank = game.tankRoster.get(Color.blue)!;
+        expect(tank.setControlMode).toHaveBeenLastCalledWith('human');
+        expect(tank.setBrain).not.toHaveBeenCalled();
+    });
+
+    it('reports a local kill only once', () => {
         const game = createGame();
         const owner = game.ensureTank(Color.blue, true);
         const victim = game.ensureTank(Color.red, false);
@@ -193,8 +209,10 @@ describe('Game AI integration after develop merge', () => {
         hit(projectile, victim);
         hit(projectile, victim);
 
-        expect(owner.addReward).toHaveBeenCalledExactlyOnceWith(50);
-        expect(victim.addReward).toHaveBeenCalledExactlyOnceWith(-50);
+        const reports = game.events.emit.mock.calls.filter(
+            ([event]) => event === GameEvent.TankDestroy,
+        );
+        expect(reports).toHaveLength(1);
         expect(game.events.emit).toHaveBeenCalledWith(
             GameEvent.TankDestroy,
             expect.objectContaining({
@@ -213,8 +231,6 @@ describe('Game AI integration after develop merge', () => {
 
         getHitCallback(game)({ getOwner: () => owner }, victim);
 
-        expect(owner.addReward).not.toHaveBeenCalled();
-        expect(victim.addReward).not.toHaveBeenCalled();
         expect(game.destroyTank).not.toHaveBeenCalled();
     });
 });

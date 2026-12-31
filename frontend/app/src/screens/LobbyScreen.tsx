@@ -102,6 +102,11 @@ export function LobbyScreen({ local = false }: LobbyScreenProps) {
         });
         if (current.championshipId)
             params.set('champId', current.championshipId);
+        // Dev-only latency simulation, read by the game (see its README).
+        const netDelay = new URLSearchParams(window.location.search).get(
+            'netDelay',
+        );
+        if (import.meta.env.DEV && netDelay) params.set('netDelay', netDelay);
 
         const activeConnection = hubRef.current;
         if (!activeConnection) {
