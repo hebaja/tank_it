@@ -12,17 +12,17 @@ Built with **Phaser** for the game core, a companion landing page for accounts/m
 
 ### Core gameplay
 
-| Feature                                            | Status         | Notes                                           |
-| -------------------------------------------------- | -------------- | ----------------------------------------------- |
-| Tank movement and aiming                           | ✅ Implemented | Local, tank-style controls.                     |
-| Firing projectiles (destroy walls, barrels, tanks) | ✅ Implemented |                                                 |
-| Win condition: last tank standing                  | ✅ Implemented |                                                 |
-| Ammo gauge (5 shots, ~8s refill when empty)        | ✅ Implemented | Per-tank, shown on-screen sides.                |
-| Shrinking map (contracts after 3 min, outside-in)  | 🔲 To build    | Explosion/fire visual as it contracts.          |
-| Online multiplayer                                 | 🔲 To build    | Replaces local-only play; SignalR (`backend/`). |
-| Landing page (register/login, rooms, rankings)     | 🔲 To build    | `frontend/app/` — framework TBD.                |
-| AI opponent (solo/practice)                        | 🔲 To build    | Rule-based, not ML. Reuses existing game loop.  |
-| Championship mode (FT-N)                           | 🔲 To build    | Best-of-series race to a target score. See §6.  |
+| Feature                                            | Status         | Notes                                                        |
+| -------------------------------------------------- | -------------- | ------------------------------------------------------------ |
+| Tank movement and aiming                           | ✅ Implemented | Local, tank-style controls.                                  |
+| Firing projectiles (destroy walls, barrels, tanks) | ✅ Implemented |                                                              |
+| Win condition: last tank standing                  | ✅ Implemented |                                                              |
+| Ammo gauge (5 shots, ~8s refill when empty)        | ✅ Implemented | Per-tank, shown on-screen sides.                             |
+| Shrinking map (contracts after 3 min, outside-in)  | 🔲 To build    | Explosion/fire visual as it contracts.                       |
+| Online multiplayer                                 | 🔲 To build    | SignalR (`backend/`). Local Play stays, in the browser only. |
+| Landing page (register/login, rooms, rankings)     | 🔲 To build    | `frontend/app/` — framework TBD.                             |
+| AI opponent (solo/practice)                        | 🔲 To build    | Rule-based, not ML. Reuses existing game loop.               |
+| Championship mode (FT-N)                           | 🔲 To build    | Best-of-series race to a target score. See §6.               |
 
 ## 2. Team organization & roles
 
@@ -126,7 +126,7 @@ ft_transcendence scoring.
 
 ## 6. Championship mode (FT-N)
 
-Players can play a **single match** or enter a **championship**: a fixed-roster series of matches racing to a target score, first to reach it wins. Same lobby size (2–4) and same players for every match in the series — no substitutions mid-championship. AI opponents are allowed, so a solo player can run a championship against bots for practice.
+Players can play a **single match** or enter a **championship**: a fixed-roster series of matches racing to a target score, first to reach it wins. Same lobby size (2–4) and same players for every match in the series — no substitutions mid-championship. AI opponents are allowed, so a solo player can run a championship against bots for practice. Local Play (one player against three bots) runs entirely in the browser with these same rules, and its results are not saved.
 
 ### Scoring (your rule, generalized)
 

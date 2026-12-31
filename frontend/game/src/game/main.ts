@@ -1,7 +1,12 @@
 import { Game as MainGame } from './scenes/Game';
 import { AUTO, Game, Scale, Types } from 'phaser';
+import { LocalGame } from './scenes/LocalGame';
 import { Overlay } from './scenes/Overlay';
-import { configureSession, SessionConfig } from '../net/sessionConfig';
+import {
+    configureSession,
+    sessionConfig,
+    type SessionConfig,
+} from '../net/sessionConfig';
 
 // Find out more information about the Game Config at:
 // https://docs.phaser.io/api-documentation/typedef/types-core#gameconfig
@@ -23,12 +28,17 @@ const config: Types.Core.GameConfig = {
         mode: Scale.FIT,
         autoCenter: Scale.CENTER_BOTH,
     },
-    scene: [MainGame, Overlay],
 };
 
 const StartGame = (parent: string, session: Partial<SessionConfig> = {}) => {
     configureSession(session);
-    return diagnostics(new Game({ ...config, parent }));
+    return diagnostics(
+        new Game({
+            ...config,
+            parent,
+            scene: [sessionConfig.local ? LocalGame : MainGame, Overlay],
+        }),
+    );
 };
 
 // Opt-in inspection hook for reproducible browser checks; not enabled normally.

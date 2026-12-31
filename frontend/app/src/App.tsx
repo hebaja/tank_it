@@ -24,6 +24,7 @@ import { RegisterScreen } from './screens/RegisterScreen';
 import { LandingScreen } from './screens/LandingScreen';
 import { TopBar } from './components/TopBar';
 import { LobbyScreen } from './screens/LobbyScreen';
+import { LocalPlayScreen } from './screens/LocalPlayScreen';
 import { TermsProvider } from './terms/TermsContext';
 import theme from './theme';
 
@@ -119,11 +120,8 @@ function AppLayout(props: AppLayoutProps) {
     );
 }
 
-/**
- * Lobby route: a direct visit gets a guest session just like Online Play.
- * `local` is the solo game against CPU tanks (/local).
- */
-function LobbyRoute({ local = false }: { local?: boolean }) {
+/** Lobby route: a direct visit gets a guest session just like Online Play. */
+function LobbyRoute() {
     const { ensureSession } = useAuth();
 
     useEffect(() => {
@@ -134,9 +132,18 @@ function LobbyRoute({ local = false }: { local?: boolean }) {
     return (
         <Container maxWidth="sm" sx={{ py: { xs: 3, sm: 5 } }}>
             <Stack spacing={3}>
-                <LobbyScreen local={local} />
+                <LobbyScreen />
                 <LinkedAccounts />
             </Stack>
+        </Container>
+    );
+}
+
+/** Solo game against CPU tanks; open without a session. */
+function LocalRoute() {
+    return (
+        <Container maxWidth="sm" sx={{ py: { xs: 3, sm: 5 } }}>
+            <LocalPlayScreen />
         </Container>
     );
 }
@@ -155,8 +162,7 @@ function AppRoutes() {
 
     useEffect(() => {
         document.title =
-            (pathname === '/lobby' || pathname === '/local') &&
-            status === 'anonymous'
+            pathname === '/lobby' && status === 'anonymous'
                 ? 'Tank It!'
                 : (TITLES[pathname] ?? 'Tank It!');
     }, [pathname, status]);
@@ -181,8 +187,6 @@ function AppRoutes() {
     };
 
     const handleLocalPlay = () => {
-        // Solo game against CPU tanks; needs a (guest) session too.
-        ensureSession().catch(() => {});
         navigate('/local');
     };
 
@@ -229,7 +233,7 @@ function AppRoutes() {
                 />
                 {/* Online play is open without a session. */}
                 <Route path="/lobby" element={<LobbyRoute />} />
-                <Route path="/local" element={<LobbyRoute local />} />
+                <Route path="/local" element={<LocalRoute />} />
             </Route>
             {/* Boot already rewrote the URL with history.replaceState, which
                 the router does not observe; sync it back to home. */}

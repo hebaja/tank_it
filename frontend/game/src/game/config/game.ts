@@ -22,15 +22,18 @@ export const GAME_CONFIG = {
 
     barrel: {
         count: 10,
-        excludeCorners: [
-            { tx: 0, ty: 0 },
-            { tx: 0, ty: 14 },
-            { tx: 14, ty: 0 },
-            { tx: 14, ty: 14 },
-        ],
+    },
+
+    deathWall: {
+        firstStepMs: 25_000,
+        stepIntervalMs: 10_000,
+        /** Rings that explode; must match DeathWallTimer on the backend. */
+        lastStep: 6,
     },
 
     timing: {
+        /** Wait after the second-to-last death before the match is over. */
+        settlementGrace: 1500,
         oilSpawnDelay: 400,
         sparkLifetime: 100,
         matchEndOverlayDelay: 1000,

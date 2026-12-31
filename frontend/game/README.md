@@ -35,6 +35,7 @@ and `yarn format:check` verifies formatting across both frontends. `yarn format`
 | `src/game/scenes`   | Phaser scenes (`Game.ts` is the match scene).       |
 | `src/game/objects`  | `Tank`, `Projectile`, `Barrel`, `Oil`, `AmmoGauge`. |
 | `src/game/managers` | `ExplosionManager` and other cross-cutting systems. |
+| `src/game/match`    | Local Play host: match flow and scoring.            |
 | `src/game/config`   | Static config: colors, layout constants.            |
 
 ## Docker (with hot reload)
@@ -60,6 +61,15 @@ CPU tanks follow the same hand-written rules in Local Play and in online rooms:
 `src/game/ai/AiController.ts` decides (flee, dodge, cover, attack, hunt), `NavGrid.ts`
 finds paths, and `src/game/config/ai.ts` holds the difficulty settings.
 
+## Local Play
+
+`?local=1&color=blue&mode=single` (or `mode=championship`) opens a match against three
+CPU tanks that runs entirely in the browser: no login, server or database. The lobby's
+Local Play screen opens this URL. `LocalGame` is the same scene as `Game`, but its match
+host is `LocalMatchHost` instead of `NetworkManager`: it starts the matches, moves the
+death wall and keeps the score (`LocalSeries`, same rules as the backend). Results are
+not saved.
+
 ## Simulating a slow connection
 
 On the dev server, add `?netDelay=150` to the lobby URL
@@ -71,7 +81,7 @@ builds ignore the parameter.
 
 ## Multiplayer integration notes (for whoever picks this up)
 
-The match scene (`Game.ts`) simulates locally and relays movement/combat events
+In online rooms the match scene (`Game.ts`) simulates locally and relays movement/combat events
 through `GameHub`. Bot execution is assigned to exactly one registered game
 connection per room; the server rejects bot movement/shots from non-owners and
 transfers the lease on disconnect. This is not server-authoritative physics or

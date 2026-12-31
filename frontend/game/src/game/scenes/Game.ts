@@ -11,6 +11,7 @@ import { GAME_CONFIG } from '../config/game';
 import { GameEvent } from '../config/events';
 import { Color } from '../config/color';
 import { NetworkManager } from '../managers/NetworkManager';
+import type { MatchHost } from '../match/MatchHost';
 import { sessionConfig } from '../../net/sessionConfig';
 import type {
     Position,
@@ -44,7 +45,7 @@ export class Game extends Scene {
     speedSystem: SpeedSystem;
     protected explosionManager: ExplosionManager;
     protected deathWallManager: DeathWallManager;
-    private networkManager: NetworkManager;
+    private matchHost?: MatchHost;
     private soundManager: SoundManager;
     protected tankRoster: Map<string, Tank>;
     protected spawnPoints: Map<Color, { x: number; y: number; angle: number }> =
@@ -65,11 +66,10 @@ export class Game extends Scene {
     private clientConnectionId?: string;
     private networkLost = false;
 
-    protected networkEnabled = true;
     protected arenaGeneration = 0;
 
-    constructor(key = 'Game') {
-        super(key);
+    constructor() {
+        super('Game');
     }
 
     init() {
@@ -175,8 +175,13 @@ export class Game extends Scene {
             this.handleProjectileFireFailed,
             this,
         );
-        if (this.networkEnabled) this.networkManager = new NetworkManager(this);
+        this.matchHost = this.createMatchHost();
         new SoundPanel(this);
+    }
+
+    /** Online matches are relayed by the server; see `LocalGame`. */
+    protected createMatchHost(): MatchHost {
+        return new NetworkManager(this);
     }
 
     protected createMap() {
@@ -521,7 +526,7 @@ export class Game extends Scene {
         this.deathWallManager?.destroy();
         this.speedSystem.destroy();
         this.events.off(GameEvent.TileDestroy);
-        this.networkManager?.destroy();
+        this.matchHost?.destroy();
         this.soundManager?.destroy();
         this.events.off(GameEvent.TankMoved, this.handleTankMoved, this);
         this.events.off(GameEvent.RoomJoined, this.handleRoomJoined, this);

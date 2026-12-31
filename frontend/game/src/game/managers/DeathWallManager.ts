@@ -3,7 +3,7 @@ import { GAME_CONFIG } from '../config/game';
 import { GameEvent } from '../config/events';
 import { Projectile } from '../objects/Projectile';
 
-const DEATH_WALL_RINGS = 6; // must match DeathWallTimer.MaxStep on backend
+const DEATH_WALL_RINGS = GAME_CONFIG.deathWall.lastStep;
 
 export class DeathWallManager {
     private scene: Scene;

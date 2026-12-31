@@ -66,4 +66,16 @@ describe('redirectToLobby', () => {
             `${ORIGIN}/?roomId=room-1&color=red&mode=championship`,
         );
     });
+
+    it('returns to the local play screen after a local match', async () => {
+        const assign = stubWindow('?local=1&color=red&mode=championship');
+        vi.stubEnv('VITE_LOBBY_URL', '/');
+        const { redirectToLobby } = await loadLobbyRedirect();
+
+        redirectToLobby();
+
+        expect(assign).toHaveBeenCalledWith(
+            `${ORIGIN}/local?color=red&mode=championship`,
+        );
+    });
 });
