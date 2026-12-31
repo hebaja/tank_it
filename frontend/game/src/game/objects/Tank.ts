@@ -43,6 +43,11 @@ type TankControls = {
     SPACE: Input.Keyboard.Key;
 };
 
+/** Turn speeds are degrees per frame at 60 fps. */
+const FRAME_MS = 1000 / 60;
+/** Below 15 fps tanks turn slower instead of jumping. */
+const MAX_FRAMES = 4;
+
 export class Tank extends Physics.Arcade.Sprite {
     private controls: TankControls;
     private projectile: Projectile | null = null;
@@ -61,6 +66,9 @@ export class Tank extends Physics.Arcade.Sprite {
     private sequence = 0;
     private controlMode: 'human' | 'ai' = 'human';
     private brain?: TankBrain;
+    private lastIntent?: TankIntent;
+    /** Time not yet consumed by the brain's fixed steps, in ms. */
+    private brainTime = 0;
     private static readonly SEND_INTERVAL_MS = 5;
     private static readonly POS_EPSILON = 0.5;
     private static readonly ANGLE_EPSILON = 0.5;
@@ -160,8 +168,9 @@ export class Tank extends Physics.Arcade.Sprite {
         this.angle += turnSpeed;
     }
 
-    humanControl(isMoving = false) {
-        const turnSpeed = isMoving ? this.turnSpeed + 1 : this.turnSpeed;
+    humanControl(isMoving = false, frames = 1) {
+        const turnSpeed =
+            (isMoving ? this.turnSpeed + 1 : this.turnSpeed) * frames;
         if (this.controls.A.isDown || this.controls.LEFT.isDown) {
             this.turnLeft(turnSpeed);
         }
@@ -179,12 +188,24 @@ export class Tank extends Physics.Arcade.Sprite {
         }
     }
 
-    /** Drives the tank from a CPU brain's intent (see `TankBrain`). */
-    private applyIntent(intent: TankIntent, isMoving: boolean) {
-        if (intent.turn !== 0) {
-            const step = isMoving ? this.turnSpeed + 1 : this.turnSpeed;
-            this.angle += intent.turn * step;
+    /**
+     * Drives the tank from a CPU brain (see `TankBrain`). The brain runs 60
+     * times per second whatever the screen draws, so bots turn and aim the
+     * same on every monitor.
+     */
+    private brainControl(brain: TankBrain, isMoving: boolean, frames: number) {
+        const step = isMoving ? this.turnSpeed + 1 : this.turnSpeed;
+        this.brainTime += frames * FRAME_MS;
+        // The margin absorbs rounding when the screen itself runs at 60 fps.
+        while (this.active && this.brainTime >= FRAME_MS - 0.01) {
+            this.brainTime -= FRAME_MS;
+            this.lastIntent = brain.think(this);
+            this.angle += this.lastIntent.turn * step;
+            if (this.lastIntent.fire) this.fire();
         }
+
+        const intent = this.lastIntent;
+        if (!intent) return;
         if (intent.drive !== 0) {
             // The gun points at angle + 90 (see getProjectileOrigin).
             const velocity = this.scene.physics.velocityFromAngle(
@@ -193,12 +214,13 @@ export class Tank extends Physics.Arcade.Sprite {
             );
             this.setVelocity(velocity.x, velocity.y);
         }
-        if (intent.fire) this.fire();
     }
 
     setBrain(brain: TankBrain | undefined) {
         this.brain?.destroy?.();
         this.brain = brain;
+        this.lastIntent = undefined;
+        this.brainTime = 0;
     }
 
     setControlMode(mode: 'human' | 'ai') {
@@ -217,8 +239,9 @@ export class Tank extends Physics.Arcade.Sprite {
         body.pushable = value;
     }
 
-    update() {
+    update(...[, delta = FRAME_MS]: [time?: number, delta?: number]) {
         if (!this.active || !this.scene) return;
+        const frames = Math.min(delta / FRAME_MS, MAX_FRAMES);
         const isMoving =
             this.body?.velocity.x !== 0 || this.body?.velocity.y !== 0;
 
@@ -232,10 +255,10 @@ export class Tank extends Physics.Arcade.Sprite {
         }
         if (this.isLocal && this.body) {
             if (this.controlMode === 'human') {
-                this.humanControl(isMoving);
+                this.humanControl(isMoving, frames);
             }
             if (this.controlMode === 'ai' && this.brain) {
-                this.applyIntent(this.brain.think(this), isMoving);
+                this.brainControl(this.brain, isMoving, frames);
             }
             this.maybeSendTankMove();
         } else {

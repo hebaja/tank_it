@@ -466,6 +466,48 @@ describe('Tank', () => {
         expect(scene.physics.velocityFromAngle).toHaveBeenCalledWith(177, 150);
     });
 
+    it.each([
+        ['60 Hz', 1000 / 60, 60],
+        ['144 Hz', 1000 / 144, 144],
+        ['30 Hz', 1000 / 30, 30],
+    ])('turns the same angle per second at %s', (_name, delta, frames) => {
+        const human = createTank(true);
+        const keys = vi.mocked(human.scene.input.keyboard!.addKeys).mock
+            .results[0].value as { D: { isDown: boolean } };
+        keys.D.isDown = true;
+        human.tank.setControlMode('human');
+        const bot = createTank(true).tank;
+        bot.setControlMode('ai');
+        const think = vi.fn(() => ({
+            turn: 1 as const,
+            drive: 0 as const,
+            fire: false,
+        }));
+        bot.setBrain({ think });
+
+        for (let i = 0; i < frames; i++) {
+            human.tank.update(0, delta);
+            bot.update(0, delta);
+        }
+
+        // 2 degrees, 60 times per second, from the 90 degree spawn angle.
+        expect(human.tank.angle).toBeCloseTo(210, 5);
+        expect(Math.abs(bot.angle - 210)).toBeLessThanOrEqual(2);
+        expect(Math.abs(think.mock.calls.length - 60)).toBeLessThanOrEqual(1);
+    });
+
+    it('does not spin after a long pause between frames', () => {
+        const { tank, scene } = createTank(true);
+        const keys = vi.mocked(scene.input.keyboard!.addKeys).mock.results[0]
+            .value as { D: { isDown: boolean } };
+        keys.D.isDown = true;
+        tank.setControlMode('human');
+
+        tank.update(0, 5000);
+
+        expect(tank.angle).toBe(98);
+    });
+
     it('keeps keyboard input separate from AI control', () => {
         const { tank, scene } = createTank(true);
         const keys = vi.mocked(scene.input.keyboard!.addKeys).mock.results[0]
