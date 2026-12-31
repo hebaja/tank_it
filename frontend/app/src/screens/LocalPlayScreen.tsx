@@ -9,15 +9,25 @@ import Typography from '@mui/material/Typography';
 import { GameControls } from '../components/GameControls';
 import { useState } from 'react';
 import type { GameMode } from '../net/contracts';
-import { ColorSwatch, GAME_MODES, TANK_COLORS } from './lobby/tanks';
+import { openGame } from '../net/gameUrl';
+import {
+    ColorSwatch,
+    GAME_MODES,
+    readTankQuery,
+    TANK_COLORS,
+} from './lobby/tanks';
 
 /**
- * Local play against CPU tanks. Mock screen: the player can pick a color and
- * mode, but Play does nothing yet.
+ * Local play against three CPU tanks. The game runs the whole match in the
+ * browser, so this needs no session, room or server.
  */
 export function LocalPlayScreen() {
-    const [color, setColor] = useState<string>('blue');
-    const [mode, setMode] = useState<GameMode>('single');
+    const [initial] = useState(readTankQuery);
+    const [color, setColor] = useState(initial.color);
+    const [mode, setMode] = useState<GameMode>(initial.mode);
+
+    const play = () =>
+        openGame(new URLSearchParams({ local: '1', color, mode }));
 
     return (
         <Stack spacing={2.5}>
@@ -77,6 +87,7 @@ export function LocalPlayScreen() {
                             variant="contained"
                             size="large"
                             startIcon={<PlayArrowIcon />}
+                            onClick={play}
                         >
                             Play
                         </Button>

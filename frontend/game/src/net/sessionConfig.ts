@@ -3,6 +3,8 @@ import type { GameMode } from './contracts.ts';
 import { GameAuth, stripTicketFromUrl } from './gameAuth.ts';
 
 export interface SessionConfig {
+    /** Local Play: the match runs in this browser, without the server. */
+    local: boolean;
     roomId: string;
     localColor: Color;
     hubUrl?: string;
@@ -17,6 +19,7 @@ export interface SessionConfig {
 const params = new URLSearchParams(window.location.search);
 
 export const sessionConfig: SessionConfig = {
+    local: params.get('local') === '1',
     roomId: params.get('roomId') ?? 'local-dev-room',
     localColor: (params.get('color') as Color) ?? Color.blue,
     hubUrl: params.get('hubUrl') ?? undefined,

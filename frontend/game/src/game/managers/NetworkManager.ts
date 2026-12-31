@@ -1,6 +1,7 @@
 import { Scene } from 'phaser';
 import { GameHubConnection } from '../../net/GameHubConnection';
 import { GameEvent } from '../config/events';
+import type { MatchHost } from '../match/MatchHost';
 import { gameAuth, sessionConfig } from '../../net/sessionConfig';
 import type {
     BarrelDestroyPayload,
@@ -22,7 +23,7 @@ import type {
     TankMovedPayload,
 } from '../../net/contracts';
 
-export class NetworkManager {
+export class NetworkManager implements MatchHost {
     private scene: Scene;
     private hub: GameHubConnection;
     private connectionLost = false;

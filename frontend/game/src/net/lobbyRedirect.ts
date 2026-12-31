@@ -23,8 +23,9 @@ export function resolveLobbyUrl(
 }
 
 export function buildLobbyUrl(): URL {
-    const url = resolveLobbyUrl();
-    url.searchParams.set('roomId', sessionConfig.roomId);
+    let url = resolveLobbyUrl();
+    if (sessionConfig.local) url = new URL('local', url);
+    else url.searchParams.set('roomId', sessionConfig.roomId);
     url.searchParams.set('color', sessionConfig.localColor);
     url.searchParams.set('mode', sessionConfig.mode);
     return url;

@@ -1,5 +1,3 @@
-using Microsoft.AspNetCore.SignalR;
-using Microsoft.EntityFrameworkCore;
 using TankIt.Api.Hubs.Dtos;
 using TankIt.Api.Tests.Fakes;
 
@@ -7,84 +5,22 @@ namespace TankIt.Api.Tests.Hubs;
 
 public sealed class GameHubAiTests
 {
-    // Local Play rooms carry the cpu- prefix; CPU-only rules key off it.
-    private const string RoomId = "cpu-test";
-    private const string OtherConnectionId = "connection-b";
+    private const string RoomId = HubFixture.DefaultRoomId;
 
-    private static HubFixture NewFixture()
+    /// <summary>One human (blue) in a room whose other seats are bots.</summary>
+    private static async Task<(HubFixture Fixture, string ChampionshipId)> NewBotRoomAsync(string mode = "single")
     {
         var fixture = new HubFixture();
-        fixture.SetupRoom(RoomId);
-        return fixture;
-    }
-
-    [Fact]
-    public async Task AddAiOpponents_FillsEveryFreeColorWithCpuSeats()
-    {
-        var fixture = NewFixture();
-        var joined = await fixture.Hub.JoinRoom(RoomId, "blue", "single");
-
-        var aiColors = await fixture.Hub.AddAiOpponents(RoomId);
-
-        Assert.Equal(["green", "red", "dark"], aiColors);
-
-        await using var db = fixture.NewDbContext();
-        var seats = await db.ChampionshipParticipants
-            .Where(p => p.ChampionshipId == joined.ChampionshipId)
-            .ToListAsync();
-        Assert.Equal(4, seats.Count);
-        Assert.All(
-            seats.Where(s => s.TankColor != "blue"),
-            s => Assert.True(s.IsAi && s.UserId is null));
-
-        fixture.DeathWall.Stop(RoomId);
-    }
-
-    [Fact]
-    public async Task AddAiOpponents_IsIdempotent()
-    {
-        var fixture = NewFixture();
-        await fixture.Hub.JoinRoom(RoomId, "blue", "single");
-
-        await fixture.Hub.AddAiOpponents(RoomId);
-        var again = await fixture.Hub.AddAiOpponents(RoomId);
-
-        Assert.Equal(3, again.Length);
-
-        fixture.DeathWall.Stop(RoomId);
-    }
-
-    [Fact]
-    public async Task AddAiOpponents_RejectedWhenAnotherHumanIsSeated()
-    {
-        var fixture = NewFixture();
-        await fixture.Hub.JoinRoom(RoomId, "blue", "single");
-        await fixture.CreateHub(OtherConnectionId).JoinRoom(RoomId, "green", "single");
-
-        await Assert.ThrowsAsync<HubException>(() => fixture.Hub.AddAiOpponents(RoomId));
-
-        fixture.DeathWall.Stop(RoomId);
-    }
-
-    [Fact]
-    public async Task JoinRoom_OtherPlayerRejectedFromCpuRoom()
-    {
-        var fixture = NewFixture();
-        await fixture.Hub.JoinRoom(RoomId, "blue", "single");
-        await fixture.Hub.AddAiOpponents(RoomId);
-
-        await Assert.ThrowsAsync<HubException>(
-            () => fixture.CreateHub(OtherConnectionId).JoinRoom(RoomId, "green", "single"));
-
-        fixture.DeathWall.Stop(RoomId);
+        var joined = await fixture.Hub.JoinRoom(RoomId, "blue", mode);
+        foreach (var color in new[] { "green", "red", "dark" })
+            await fixture.Hub.AddBot(RoomId, color);
+        return (fixture, joined.ChampionshipId!.Value.ToString());
     }
 
     [Fact]
     public async Task JoinRoom_OwnerRejoin_ReturnsAiColors()
     {
-        var fixture = NewFixture();
-        await fixture.Hub.JoinRoom(RoomId, "blue", "single");
-        await fixture.Hub.AddAiOpponents(RoomId);
+        var (fixture, _) = await NewBotRoomAsync();
 
         // Same user (default caller) joining again, as after the lobby -> game redirect.
         var rejoined = await fixture.Hub.JoinRoom(RoomId, "blue", "single");
@@ -97,11 +33,9 @@ public sealed class GameHubAiTests
     [Fact]
     public async Task StartMatch_BroadcastsAiColors()
     {
-        var fixture = NewFixture();
-        var joined = await fixture.Hub.JoinRoom(RoomId, "blue", "single");
-        await fixture.Hub.AddAiOpponents(RoomId);
+        var (fixture, championshipId) = await NewBotRoomAsync();
 
-        await fixture.Hub.StartMatch(RoomId, joined.ChampionshipId!.Value.ToString());
+        await fixture.StartFromLobbyAsync(championshipId);
 
         var started = Assert.Single(fixture.Captured.MatchStarts);
         Assert.Equal(["blue", "green", "red", "dark"], started.ActiveColors);
@@ -113,11 +47,8 @@ public sealed class GameHubAiTests
     [Fact]
     public async Task TankDestroy_CpuDeathsAreScored()
     {
-        var fixture = NewFixture();
-        var joined = await fixture.Hub.JoinRoom(RoomId, "blue", "single");
-        await fixture.Hub.AddAiOpponents(RoomId);
-        var championshipId = joined.ChampionshipId!.Value.ToString();
-        await fixture.Hub.StartMatch(RoomId, championshipId);
+        var (fixture, championshipId) = await NewBotRoomAsync();
+        await fixture.StartFromLobbyAsync(championshipId);
 
         foreach (var color in new[] { "green", "red", "dark" })
             await fixture.Hub.TankDestroy(new TankDestroyRequest
@@ -138,11 +69,8 @@ public sealed class GameHubAiTests
     [Fact]
     public async Task Championship_WithCpuOpponents_TargetsTenAndScoresCpuWinner()
     {
-        var fixture = NewFixture();
-        var joined = await fixture.Hub.JoinRoom(RoomId, "blue", "championship");
-        await fixture.Hub.AddAiOpponents(RoomId);
-        var championshipId = joined.ChampionshipId!.Value.ToString();
-        await fixture.Hub.StartMatch(RoomId, championshipId);
+        var (fixture, championshipId) = await NewBotRoomAsync("championship");
+        await fixture.StartFromLobbyAsync(championshipId);
 
         // The player dies first, then two bots: green wins the match.
         foreach (var color in new[] { "blue", "red", "dark" })
@@ -153,7 +81,7 @@ public sealed class GameHubAiTests
                 Color = color,
             });
 
-        var championship = await fixture.Championships.GetAsync(joined.ChampionshipId!.Value);
+        var championship = await fixture.Championships.GetAsync(Guid.Parse(championshipId));
         Assert.NotNull(championship);
         Assert.Equal(10, championship!.TargetScore);
 

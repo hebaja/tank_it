@@ -13,6 +13,16 @@ export const GAME_MODES = [
     { value: 'championship', label: 'Championship' },
 ] as const;
 
+/** Tank color and mode from the query string the game sends players back with. */
+export function readTankQuery(): { color: string; mode: GameMode } {
+    const params = new URLSearchParams(window.location.search);
+    const color = params.get('color');
+    return {
+        color: TANK_COLORS.find((c) => c.value === color)?.value ?? 'blue',
+        mode: params.get('mode') === 'championship' ? 'championship' : 'single',
+    };
+}
+
 export function colorHex(color: string): string {
     return TANK_COLORS.find((c) => c.value === color)?.hex ?? '#37474f';
 }

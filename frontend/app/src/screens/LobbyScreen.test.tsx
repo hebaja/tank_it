@@ -23,7 +23,6 @@ const fakeHub = vi.hoisted(() => {
         joinError: null as Error | null,
         startMatchError: null as Error | null,
         readyError: null as Error | null,
-        addAiError: null as Error | null,
         /** Echo MatchStarted on startMatch, like the server does. */
         emitMatchStarted: false,
         availability: null as
@@ -42,7 +41,6 @@ const fakeHub = vi.hoisted(() => {
         leaves: { roomId: string; champId: string }[] = [];
         starts: { roomId: string; champId: string }[] = [];
         readies: { roomId: string; ready: boolean }[] = [];
-        aiRequests: string[] = [];
         offEvents: string[] = [];
         handlers = new Map<string, Set<(payload: unknown) => void>>();
         /** Lobby as the last join returned it; AI seats edit it and broadcast LobbyUpdated. */
@@ -154,12 +152,6 @@ const fakeHub = vi.hoisted(() => {
 
         async prepareSeatTransfer(roomId: string): Promise<string> {
             return `seat-${roomId}`;
-        }
-
-        async addAiOpponents(roomId: string): Promise<string[]> {
-            this.aiRequests.push(roomId);
-            if (config.addAiError) throw config.addAiError;
-            return ['green', 'red', 'dark'];
         }
 
         async setReady(roomId: string, ready: boolean): Promise<void> {
@@ -278,7 +270,6 @@ describe('LobbyScreen', () => {
         fakeHub.config.joinError = null;
         fakeHub.config.startMatchError = null;
         fakeHub.config.readyError = null;
-        fakeHub.config.addAiError = null;
         fakeHub.config.emitMatchStarted = false;
         fakeHub.config.availability = null;
         fakeHub.config.lobby = null;
@@ -726,9 +717,19 @@ describe('LobbyScreen', () => {
     });
 
     it('passes the dev-only netDelay on to the game', async () => {
-        fakeHub.config.emitMatchStarted = true;
-        window.history.pushState({}, '', '/local?netDelay=150');
-        const app = await renderApp();
+        window.history.pushState(
+            {},
+            '',
+            '/?roomId=query-room&color=red&netDelay=150',
+        );
+        const app = await openLobby();
+        await app.user.click(
+            app.screen.getByRole('button', { name: 'Check room' }),
+        );
+        await app.user.click(
+            await app.screen.findByRole('button', { name: 'Join' }),
+        );
+        await app.screen.findByRole('heading', { name: 'Room: query-room' });
 
         const original = window.location;
         const fakeLocation = { ...original, href: '' };
@@ -737,9 +738,7 @@ describe('LobbyScreen', () => {
             value: fakeLocation,
         });
         try {
-            await app.user.click(
-                await app.screen.findByRole('button', { name: 'Play' }),
-            );
+            hub().emit('MatchStarted', { roomId: 'query-room' });
             await vi.waitFor(() => expect(fakeLocation.href).not.toBe(''));
             const url = new URL(fakeLocation.href);
             expect(url.searchParams.get('netDelay')).toBe('150');
@@ -749,85 +748,6 @@ describe('LobbyScreen', () => {
                 value: original,
             });
         }
-    });
-
-    it('local play starts a CPU match from a color and mode pick', async () => {
-        fakeHub.config.emitMatchStarted = true;
-        const app = await renderApp();
-        await app.user.click(
-            page(app.screen).getByRole('button', { name: 'Local Play' }),
-        );
-        await app.screen.findByRole('heading', { name: 'Local play' });
-        // No room to type: it is private.
-        expect(app.screen.queryByLabelText(/^Room ID/)).toBeNull();
-
-        await app.user.click(
-            app.screen.getByRole('combobox', { name: 'Tank color' }),
-        );
-        await app.user.click(
-            await app.screen.findByRole('option', { name: 'Red' }),
-        );
-        await app.user.click(
-            app.screen.getByRole('combobox', { name: 'Game mode' }),
-        );
-        await app.user.click(
-            await app.screen.findByRole('option', { name: 'Championship' }),
-        );
-
-        const original = window.location;
-        const fakeLocation = { ...original, href: '' };
-        Object.defineProperty(window, 'location', {
-            configurable: true,
-            value: fakeLocation,
-        });
-        try {
-            await app.user.click(
-                app.screen.getByRole('button', { name: 'Play' }),
-            );
-            await vi.waitFor(() => expect(fakeLocation.href).not.toBe(''));
-
-            const [join] = hub().joins;
-            expect(join.roomId).toMatch(/^cpu-/);
-            expect(join).toMatchObject({
-                color: 'red',
-                mode: 'championship',
-            });
-            expect(hub().aiRequests).toEqual([join.roomId]);
-            expect(hub().starts).toEqual([
-                { roomId: join.roomId, champId: 'champ-1' },
-            ]);
-
-            // The game must open the CPU room with the picked color.
-            const url = new URL(fakeLocation.href);
-            expect(url.searchParams.get('roomId')).toBe(join.roomId);
-            expect(url.searchParams.get('color')).toBe('red');
-            expect(url.searchParams.get('mode')).toBe('championship');
-            expect(url.searchParams.get('champId')).toBe('champ-1');
-        } finally {
-            Object.defineProperty(window, 'location', {
-                configurable: true,
-                value: original,
-            });
-        }
-    });
-
-    it('local play leaves the room when the CPU tanks cannot be added', async () => {
-        fakeHub.config.addAiError = new Error('nope');
-        const app = await renderApp();
-        await app.user.click(
-            page(app.screen).getByRole('button', { name: 'Local Play' }),
-        );
-        await app.screen.findByRole('heading', { name: 'Local play' });
-
-        await app.user.click(app.screen.getByRole('button', { name: 'Play' }));
-
-        expect(
-            await app.screen.findByText('Failed to join: nope'),
-        ).toBeInTheDocument();
-        expect(hub().leaves).toHaveLength(1);
-        expect(hub().stopCalls).toBe(1);
-        expect(hub().starts).toEqual([]);
-        expect(app.screen.getByRole('button', { name: 'Play' })).toBeEnabled();
     });
 
     it('online lobby has no CPU option', async () => {

@@ -53,6 +53,9 @@ join/room/player-list/start flow ported from the old vanilla entry (`src/main.ts
 reusing `src/net/LobbyHubConnection.ts` unchanged. A started match redirects to the game core
 (`VITE_GAME_URL`).
 
+`/local` (`src/screens/LocalPlayScreen.tsx`) needs no session or server: it opens the game
+with `?local=1&color=…&mode=…` and the match runs in the browser.
+
 ## Remaining
 
 1. ~~Wire auth~~ — done (password flow + Google/GitHub/42 OAuth).
