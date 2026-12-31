@@ -6,6 +6,8 @@ const tankMock = vi.hoisted(() => {
         color: string;
         isLocal: boolean;
         setEnemyTank = vi.fn();
+        setControlMode = vi.fn();
+        setBrain = vi.fn();
         addReward = vi.fn();
         setLocallyControlled = vi.fn((value: boolean) => {
             this.isLocal = value;
@@ -47,6 +49,7 @@ vi.mock('../../net/lobbyRedirect', () => ({ redirectToLobby: vi.fn() }));
 
 import { Color } from '../config/color';
 import { GameEvent } from '../config/events';
+import { AiController } from '../ai/AiController';
 import { Game } from './Game';
 
 type FakeTank = InstanceType<typeof tankMock.Tank>;
@@ -70,6 +73,11 @@ type GameHarness = {
         players: { color: string; controllerConnectionId?: string | null }[],
     ): void;
     handleNetworkLost(): void;
+    configurePlayer(player: {
+        color: string;
+        isAi: boolean;
+        controllerConnectionId?: string | null;
+    }): void;
 };
 
 function createGame(): GameHarness {
@@ -143,7 +151,6 @@ describe('Game AI integration after develop merge', () => {
     beforeEach(() => vi.clearAllMocks());
     it('revokes local bot physics and pauses once when its connection loses authority', () => {
         const game = createGame(),
-            clear = vi.fn(),
             pause = vi.fn();
         const text = {
             setScrollFactor: vi.fn().mockReturnThis(),
@@ -153,16 +160,45 @@ describe('Game AI integration after develop merge', () => {
             bot = game.ensureTank(Color.red, true);
         Object.assign(game, {
             aiColors: new Set([Color.red]),
-            neuralManager: { clear },
             scene: { pause },
             add: { text: vi.fn(() => text) },
         });
         game.handleNetworkLost();
         game.handleNetworkLost();
-        expect(clear).toHaveBeenCalledOnce();
         expect(pause).toHaveBeenCalledOnce();
         expect(bot.getIsLocal()).toBe(false);
         expect(human.getIsLocal()).toBe(true);
+    });
+
+    it('drives online bots with the rule-based brain on the lease holder only', () => {
+        const game = createGame();
+        Object.assign(game, { clientConnectionId: 'me' });
+        const bot = {
+            color: Color.red,
+            isAi: true,
+            controllerConnectionId: 'me',
+        };
+
+        game.configurePlayer(bot);
+        const tank = game.tankRoster.get(Color.red)!;
+        expect(tank.setControlMode).toHaveBeenLastCalledWith('ai');
+        expect(tank.setBrain).toHaveBeenLastCalledWith(
+            expect.any(AiController),
+        );
+        expect(tank.getIsLocal()).toBe(true);
+
+        // Another client takes over the bots.
+        game.configurePlayer({ ...bot, controllerConnectionId: 'other' });
+        expect(tank.setBrain).toHaveBeenLastCalledWith(undefined);
+        expect(tank.getIsLocal()).toBe(false);
+    });
+
+    it('leaves human tanks without a brain', () => {
+        const game = createGame();
+        game.configurePlayer({ color: Color.blue, isAi: false });
+        const tank = game.tankRoster.get(Color.blue)!;
+        expect(tank.setControlMode).toHaveBeenLastCalledWith('human');
+        expect(tank.setBrain).not.toHaveBeenCalled();
     });
 
     it.each([

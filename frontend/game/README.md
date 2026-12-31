@@ -1,7 +1,7 @@
 # Tank It! — Game Core
 
 The Phaser game engine: tank movement/aiming, projectiles, destructible terrain,
-ammo, the shrinking map, SignalR synchronization and neural opponents.
+ammo, the shrinking map, SignalR synchronization and CPU-controlled opponents.
 Built with Vite + TypeScript.
 
 This package mounts into `#game-container`. The React lobby in `frontend/app/`
@@ -56,10 +56,24 @@ Online matches support 2–4 participants, destructible terrain, oil and the shr
 arena. In a lobby, use **Add Red/Green/Dark AI** (any free color), then Start Game.
 The human keeps WASD/arrows + Space. Bot participants occupy real match seats.
 
-## Neural opponents and training
+CPU tanks follow the same hand-written rules in Local Play and in online rooms:
+`src/game/ai/AiController.ts` decides (flee, dodge, cover, attack, hunt), `NavGrid.ts`
+finds paths, and `src/game/config/ai.ts` holds the difficulty settings.
 
+## Simulating a slow connection
+
+On the dev server, add `?netDelay=150` to the lobby URL
+(`http://localhost:3000/lobby?netDelay=150`) or to the game URL to add 150 ms of ping
+to that browser's match connection: half on what it sends, half on what it receives.
+Two browsers that both use it see each other's actions 150 ms late. Use two windows
+that are both visible, because browsers slow down timers in hidden tabs. Production
+builds ignore the parameter.
+
+## Neural practice mode and training
+
+Matches no longer use the neural bots; only the practice and training pages do.
 The full-game model is `combat-v2`: 36 sensors → 64 → 64 → 6 action values.
-Inference runs in the browser using `public/models/combat-v2.json`; normal play
+Inference runs in the browser using `public/models/combat-v2.json`; practice
 does not require a Python server. A route planner supplies a navigation sensor;
 the neural network selects actions. There is no hidden scripted fallback.
 If model loading/parity verification fails, bots stop and an English error is shown.

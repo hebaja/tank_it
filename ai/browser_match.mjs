@@ -34,7 +34,7 @@ try {
     const green = await makePage('green', process.env.AI_TEST_TOKEN_GREEN);
     const scene = "window.__tankitGame.scene.getScene('Game')";
     const diagnostic = `(()=>{const s=${scene};return {active:s.sys.isActive(),overlay:window.__tankitGame.scene.isActive('Overlay'),generation:s.arenaGeneration,ended:s.matchManager.ended,networkLost:s.networkLost,wall:s.deathWallManager.getStep(),orphans:[...s.orphanColors],tanks:[...s.tankRoster.values()].map(t=>({color:t.getColor(),active:t.active,local:t.getIsLocal(),x:t.x,y:t.y}))};})()`;
-    await blue.waitFor(`!!${scene}.neuralManager?.policy`);
+    await blue.waitFor(`!!${scene}.tankRoster.get('red').brain`);
     assert.equal(
         await blue.evaluate(`${scene}.tankRoster.get('blue').controlMode`),
         'human',
@@ -80,10 +80,10 @@ try {
     const current = await blue.evaluate(
         `Object.fromEntries(['red','dark'].map(c=>{const t=${scene}.tankRoster.get(c);return[c,[t.x,t.y,t.angle]]}))`,
     );
-    assert.notDeepEqual(original, current, 'Neural bots did not act');
+    assert.notDeepEqual(original, current, 'Bots did not act');
     await blue.close();
     await green.waitFor(
-        `${scene}.tankRoster.get('red').getIsLocal() && !!${scene}.neuralManager?.policy`,
+        `${scene}.tankRoster.get('red').getIsLocal() && !!${scene}.tankRoster.get('red').brain`,
     );
     // Continue the actual match; no forced winner, teleports or scripted fallback.
     await green.waitFor(
@@ -115,7 +115,7 @@ try {
         JSON.stringify({
             status: 'passed',
             humanKeyboard: true,
-            neuralBots: true,
+            ruleBasedBots: true,
             leaseTransferred: true,
             completeMatch: true,
             rounds: process.env.AI_TEST_MODE === 'championship' ? 2 : 1,

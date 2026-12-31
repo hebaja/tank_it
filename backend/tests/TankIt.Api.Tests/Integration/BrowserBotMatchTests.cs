@@ -27,7 +27,7 @@ public sealed class BrowserFactAttribute : FactAttribute
 public sealed class BrowserBotMatchTests
 {
     [BrowserFact]
-    public async Task FullMatch_NeuralBotsHumanKeyboardOwnershipTransferAndSettlement()
+    public async Task FullMatch_BotsHumanKeyboardOwnershipTransferAndSettlement()
     {
         var gameUrl = Environment.GetEnvironmentVariable("TANKIT_BROWSER_GAME_URL")!;
         var mode = Environment.GetEnvironmentVariable("TANKIT_BROWSER_MODE") == "championship" ? "championship" : "single";
@@ -62,6 +62,8 @@ public sealed class BrowserBotMatchTests
         builder.Services.AddSingleton<ChampionshipService>(); builder.Services.AddSingleton<RoomService>();
         builder.Services.AddSingleton(TimeProvider.System); builder.Services.AddSingleton(new MatchSettlementOptions());
         builder.Services.AddSingleton<MatchSettlementService>();
+        builder.Services.AddSingleton<SeatTransferService>(); builder.Services.AddSingleton<MatchTankStateService>();
+        builder.Services.AddSingleton<ReconnectGraceService>();
         await using var app = builder.Build();
         app.UseCors(); app.UseAuthentication(); app.UseAuthorization();
         app.MapHub<GameHub>("/hubs/game").RequireAuthorization();
@@ -81,6 +83,7 @@ public sealed class BrowserBotMatchTests
         await blue.InvokeAsync<BotRosterDto>("AddBot", room, "dark");
         var ended = new TaskCompletionSource<ChampionshipMatchInfoDto>(TaskCreationOptions.RunContinuationsAsynchronously);
         green.On<ChampionshipMatchInfoDto>("MatchEnded", p => ended.TrySetResult(p));
+        await blue.InvokeAsync("SetReady", room, true); await green.InvokeAsync("SetReady", room, true);
         await blue.InvokeAsync("StartMatch", room, joined.ChampionshipId!.Value.ToString());
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root is not null && !File.Exists(Path.Combine(root.FullName, "ai", "browser_match.mjs"))) root = root.Parent;

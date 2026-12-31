@@ -34,7 +34,6 @@ import { MusicTrack, SoundManager } from '../managers/SoundManager';
 import { redirectToLobby } from '../../net/lobbyRedirect';
 import { SoundPanel } from '../objects/SoundPanel';
 import type { CombatWorld } from '../ai/combat';
-import { NeuralCombatManager } from '../ai/NeuralCombatManager';
 import { AiController } from '../ai/AiController';
 import { SceneAiWorld } from '../ai/SceneAiWorld';
 
@@ -60,9 +59,8 @@ export class Game extends Scene {
     private musicTrack: MusicTrack;
     private championshipId: string;
     private activeColors: Set<Color> | null = null;
-    private neuralManager?: NeuralCombatManager;
     private aiColors = new Set<string>();
-    /** Rule-based CPU brains for the solo `cpu-` room. */
+    /** What the rule-based CPU brains see of the match. */
     private aiWorld: SceneAiWorld;
     private orphanColors = new Set<string>();
     private clientConnectionId?: string;
@@ -249,15 +247,6 @@ export class Game extends Scene {
         this.matchManager.reset();
         this.explosionManager = new ExplosionManager(this);
         this.speedSystem = new SpeedSystem(this, this.tankGroup);
-        if (this.networkEnabled)
-            this.neuralManager = new NeuralCombatManager(
-                this,
-                () =>
-                    [...this.tankRoster.values()].filter((t) =>
-                        this.aiColors.has(t.getColor()),
-                    ),
-                () => this.readCombatWorld(),
-            );
         if (this.presentationEnabled)
             this.soundManager = new SoundManager(this, this.musicTrack);
     }
@@ -639,7 +628,6 @@ export class Game extends Scene {
 
     shutdown() {
         this.isShuttingDown = true;
-        this.neuralManager?.destroy();
         this.explosionManager.destroy();
         this.deathWallManager?.destroy();
         this.speedSystem.destroy();
@@ -892,11 +880,6 @@ export class Game extends Scene {
     private handlePlayerReconnected = (payload: PlayerDisconnectedPayload) =>
         this.tankRoster.get(payload.color)?.setAlpha(1);
 
-    /** Solo rooms created by Local Play (see `LobbyScreen`) are CPU-only. */
-    private isCpuRoom(): boolean {
-        return sessionConfig.roomId.startsWith('cpu-');
-    }
-
     private configurePlayer(player: PlayerInfo) {
         const local = player.isAi
             ? player.controllerConnectionId === this.clientConnectionId
@@ -904,14 +887,15 @@ export class Game extends Scene {
         const tank = this.ensureTank(player.color as Color, local);
         if (!tank?.active) return;
         tank.setLocallyControlled(local);
-        if (player.isAi && this.isCpuRoom()) {
-            // Local Play CPU: the rule-based brain drives it on this client.
-            tank.setControlMode('ai');
-            tank.setBrain(local ? new AiController(this.aiWorld) : undefined);
+        if (!player.isAi) {
+            tank.setControlMode('human');
             return;
         }
-        if (player.isAi) this.aiColors.add(player.color);
-        tank.setControlMode(player.isAi ? 'external' : 'human');
+        // CPU tank, in Local Play and online rooms alike: the rule-based brain
+        // drives it on the one client that holds the room's bot lease.
+        this.aiColors.add(player.color);
+        tank.setControlMode('ai');
+        tank.setBrain(local ? new AiController(this.aiWorld) : undefined);
     }
 
     private updateControllerPresence(players: PlayerInfo[]) {
@@ -929,7 +913,6 @@ export class Game extends Scene {
         if (this.isShuttingDown || this.networkLost) return;
         this.networkLost = true;
         this.clientConnectionId = undefined;
-        this.neuralManager?.clear();
         for (const color of this.aiColors) {
             const tank = this.tankRoster.get(color);
             if (tank?.active) tank.setLocallyControlled(false);
@@ -953,17 +936,12 @@ export class Game extends Scene {
     private handleBotRosterChanged = (payload: BotRosterPayload) => {
         if (payload.roomId !== sessionConfig.roomId || !this.clientConnectionId)
             return;
-        this.neuralManager?.clear();
         for (const player of payload.players) {
             if (this.isActive(player.color as Color))
                 this.configurePlayer(player);
         }
         this.updateControllerPresence(payload.players);
     };
-
-    update() {
-        this.neuralManager?.update();
-    }
 
     private isActive(color: Color): boolean {
         return this.activeColors === null || this.activeColors.has(color);
@@ -998,7 +976,6 @@ export class Game extends Scene {
     private handleMatchStarted = (payload: MatchStartedPayload) => {
         if (this.isShuttingDown) return;
         this.arenaGeneration++;
-        this.neuralManager?.clear();
         this.aiColors.clear();
         this.combatStartedAt = this.time.now;
         this.matchManager.reset();
