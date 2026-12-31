@@ -725,6 +725,32 @@ describe('LobbyScreen', () => {
         ]);
     });
 
+    it('passes the dev-only netDelay on to the game', async () => {
+        fakeHub.config.emitMatchStarted = true;
+        window.history.pushState({}, '', '/local?netDelay=150');
+        const app = await renderApp();
+
+        const original = window.location;
+        const fakeLocation = { ...original, href: '' };
+        Object.defineProperty(window, 'location', {
+            configurable: true,
+            value: fakeLocation,
+        });
+        try {
+            await app.user.click(
+                await app.screen.findByRole('button', { name: 'Play' }),
+            );
+            await vi.waitFor(() => expect(fakeLocation.href).not.toBe(''));
+            const url = new URL(fakeLocation.href);
+            expect(url.searchParams.get('netDelay')).toBe('150');
+        } finally {
+            Object.defineProperty(window, 'location', {
+                configurable: true,
+                value: original,
+            });
+        }
+    });
+
     it('local play starts a CPU match from a color and mode pick', async () => {
         fakeHub.config.emitMatchStarted = true;
         const app = await renderApp();

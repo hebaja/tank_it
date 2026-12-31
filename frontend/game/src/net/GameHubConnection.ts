@@ -19,6 +19,7 @@ import type {
     TankMovePayload,
     TankMovedPayload,
 } from './contracts';
+import { addNetDelay, readNetDelay } from './netDelay';
 
 const DEFAULT_HUB_URL =
     import.meta.env.VITE_HUB_URL ?? 'http://localhost:8080/hubs/game';
@@ -43,6 +44,8 @@ export class GameHubConnection {
             .withUrl(hubUrl, accessTokenFactory ? { accessTokenFactory } : {})
             .withAutomaticReconnect([0, 2_000, 5_000, 8_000])
             .build();
+        const netDelay = readNetDelay();
+        if (netDelay > 0) addNetDelay(this.conn, netDelay);
         this.conn.onreconnected(async () => {
             if (!this.lastJoin) return;
             try {
