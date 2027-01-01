@@ -38,6 +38,11 @@ builder.Services.AddSingleton<MatchTankStateService>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(new MatchSettlementOptions());
 builder.Services.AddSingleton<MatchSettlementService>();
+builder.Services.AddSingleton(new MatchLoopOptions
+{
+    Enabled = builder.Configuration.GetValue<bool>("ServerMatches:Enabled"),
+});
+builder.Services.AddSingleton<MatchLoopService>();
 builder.Services.AddSingleton<ReconnectGraceService>();
 builder.Services.AddScoped<ChampionshipRepository>();
 

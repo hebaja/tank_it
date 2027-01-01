@@ -14,6 +14,8 @@ public sealed class RoomJoinedDto
     public int DeathWallStep { get; init; } = -1;
     public LobbyDto? Lobby { get; init; }
     public MatchStateDto? MatchState { get; init; }
+    /// <summary>The running match, when the server plays it (see MatchLoopService).</summary>
+    public OnlineMatchDto? OnlineMatch { get; init; }
     public ChampionshipMatchInfoDto? MatchEnded { get; init; }
     public DestroyedTileDto[] DestroyedBlockTiles { get; init; } = [];
     public int[] DestroyedBarrelIndices { get; init; } = [];

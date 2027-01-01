@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using TankIt.Api.Hubs;
 using TankIt.Api.Hubs.Dtos;
 
@@ -30,6 +31,13 @@ internal sealed class RecordingGameClient : IGameClient
     public List<ProjectileFireRequest> ProjectileDestroys { get; } = [];
     public List<ProjectilesCollideRequest> ProjectileCollisions { get; } = [];
     public List<ProjectileFireFailRequest> ProjectileFireFails { get; } = [];
+    public ConcurrentQueue<MatchSnapshotDto> Snapshots { get; } = [];
+
+    public Task MatchSnapshot(MatchSnapshotDto payload)
+    {
+        Snapshots.Enqueue(payload);
+        return Task.CompletedTask;
+    }
 
     public Task TankMoved(TankMoveRequest payload)
     {

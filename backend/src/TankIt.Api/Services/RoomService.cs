@@ -326,6 +326,17 @@ public sealed class RoomService(
         return [.. players];
     }
 
+    /// <summary>Tank color of a connection, or null when it has no seat in the room.</summary>
+    public string? GetSeatColor(string roomId, string connectionId)
+    {
+        if (!_members.TryGetValue(roomId, out var connections))
+            return null;
+        lock (connections)
+            return connections.Contains(connectionId) && _players.TryGetValue(connectionId, out var player)
+                ? player.Color
+                : null;
+    }
+
     public void RegisterGameClient(string roomId, string connectionId)
     {
         _gameClients[(roomId, connectionId)] = 0;

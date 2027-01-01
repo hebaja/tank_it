@@ -22,4 +22,5 @@ public interface IGameClient
     Task ProjectilesCollided(ProjectilesCollideRequest payload);
     Task ChampionshipFinished(ChampionshipFinishDto payload);
     Task ProjectileFireFailed(ProjectileFireFailRequest payload);
+    Task MatchSnapshot(MatchSnapshotDto payload);
 }

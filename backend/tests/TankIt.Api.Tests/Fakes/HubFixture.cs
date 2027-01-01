@@ -25,6 +25,7 @@ internal sealed class HubFixture
     public MatchSettlementService Settlement { get; }
     public ReconnectGraceService ReconnectGrace { get; }
     public MatchTankStateService MatchTankState { get; }
+    public MatchLoopService MatchLoops { get; }
     public GameHub Hub { get; }
     public ServiceProvider Services { get; }
 
@@ -32,7 +33,9 @@ internal sealed class HubFixture
 
     public HubFixture(
         string connectionId = DefaultConnectionId,
-        MatchSettlementOptions? settlementOptions = null)
+        MatchSettlementOptions? settlementOptions = null,
+        TimeProvider? time = null,
+        bool serverMatches = false)
     {
         // In-memory EF provider: the write-through repository runs for real,
         // so tests exercise the same code path as production (minus Postgres).
@@ -61,7 +64,7 @@ internal sealed class HubFixture
             Championships,
             DeathWall,
             HubContext.Object,
-            TimeProvider.System,
+            time ?? TimeProvider.System,
             settlementOptions ?? new MatchSettlementOptions
             {
                 TieWindow = TimeSpan.Zero,
@@ -71,6 +74,14 @@ internal sealed class HubFixture
         ReconnectGrace = new ReconnectGraceService(
             TimeProvider.System,
             NullLogger<ReconnectGraceService>.Instance);
+        MatchLoops = new MatchLoopService(
+            new MapService(),
+            Championships,
+            Settlement,
+            HubContext.Object,
+            time ?? TimeProvider.System,
+            new MatchLoopOptions { Enabled = serverMatches },
+            NullLogger<MatchLoopService>.Instance);
         Hub = new GameHub(
             NullLogger<GameHub>.Instance,
             Rooms,
@@ -80,7 +91,8 @@ internal sealed class HubFixture
             Settlement,
             ReconnectGrace,
             HubContext.Object,
-            MatchTankState)
+            MatchTankState,
+            MatchLoops)
         {
             Context = new TestHubCallerContext(connectionId),
             Clients = Clients.Object,
@@ -112,7 +124,8 @@ internal sealed class HubFixture
             Settlement,
             ReconnectGrace,
             HubContext.Object,
-            MatchTankState)
+            MatchTankState,
+            MatchLoops)
         {
             Context = new TestHubCallerContext(connectionId, userId),
             Clients = Clients.Object,
