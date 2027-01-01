@@ -1,6 +1,9 @@
 /**
  * Tuning for CPU-controlled tanks. One difficulty level for now; a harder or
  * easier bot is a different set of these values.
+ *
+ * The server has its own copy of the bot for online matches, in
+ * `backend/src/TankIt.Api/Simulation/Ai/`: change both (see `aiCases.test.ts`).
  */
 export const AI_CONFIG = {
     /** How often a bot re-evaluates its situation (target, path, state). */

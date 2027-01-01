@@ -47,6 +47,9 @@ const IDLE: TankIntent = { turn: 0, drive: 0, fire: false };
  * 3. cover – out of ammo and seen by an enemy: hide until reloaded.
  * 4. attack – an enemy is in line of sight: face it (with lead) and shoot.
  * 5. hunt  – path towards the nearest enemy, shooting blocks in the way.
+ *
+ * The server has a C# copy for online matches: change both (see
+ * `aiCases.test.ts`).
  */
 export class AiController implements TankBrain {
     private state: AiState = 'idle';

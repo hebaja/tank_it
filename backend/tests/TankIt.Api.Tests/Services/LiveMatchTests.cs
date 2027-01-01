@@ -161,6 +161,22 @@ public sealed class LiveMatchTests
     }
 
     [Fact]
+    public void Bot_DrivesAndShootsOnItsOwn()
+    {
+        // Red starts with its side to blue, who never moves.
+        var live = Match(["blue"], bots: ["red"]);
+
+        var ticks = 0;
+        MatchSnapshotDto snapshot;
+        do
+            snapshot = Advance(live);
+        while (Tank(snapshot, "blue").IsAlive && ++ticks < 30 * MatchRules.TicksPerSecond);
+
+        Assert.False(Tank(snapshot, "blue").IsAlive);
+        Assert.True(Tank(snapshot, "red").IsAlive);
+    }
+
+    [Fact]
     public void Leave_EndsTheMatchOfTheBotsWithTheLastPlayer()
     {
         var live = Match(["blue", "red"], bots: ["green"]);
