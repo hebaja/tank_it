@@ -55,6 +55,13 @@ public sealed class MatchSimulation
     /// <summary>True while a destructible block stands on the tile.</summary>
     public bool HasBlock(int x, int y) => _blocks[x, y];
 
+    /// <summary>Tiles of the map whose block is gone.</summary>
+    public IEnumerable<(int X, int Y)> DestroyedBlocks =>
+        from x in Enumerable.Range(0, _arena.Width)
+        from y in Enumerable.Range(0, _arena.Height)
+        where _arena.IsBlock(x, y) && !_blocks[x, y]
+        select (x, y);
+
     /// <summary>True when the death wall has taken the tile.</summary>
     public bool HasDeathWall(int x, int y) => Ring(x, y) < WallStep;
 
@@ -63,7 +70,6 @@ public sealed class MatchSimulation
     /// <returns>What happened, in order.</returns>
     public IReadOnlyList<MatchEvent> Step(IReadOnlyDictionary<string, TankInput> inputs)
     {
-        _events.Clear();
         Tick++;
 
         foreach (var tank in _tanks.Where(tank => tank.IsAlive))
@@ -71,7 +77,16 @@ public sealed class MatchSimulation
         MoveBullets();
         AdvanceWall();
 
-        return [.. _events];
+        MatchEvent[] events = [.. _events];
+        _events.Clear();
+        return events;
+    }
+
+    /// <summary>Takes a tank out of the match. The next step reports it as destroyed.</summary>
+    public void RemoveTank(string color)
+    {
+        if (_tanks.Find(tank => tank.Color == color && tank.IsAlive) is SimTank tank)
+            Kill(tank, null);
     }
 
     private void Control(SimTank tank, TankInput input)

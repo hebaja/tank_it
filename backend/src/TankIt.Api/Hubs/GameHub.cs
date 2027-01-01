@@ -18,6 +18,7 @@ public class GameHub : Hub<IGameClient>
     private readonly ReconnectGraceService _reconnectGrace;
     private readonly IHubContext<GameHub, IGameClient> _hubContext;
     private readonly MatchTankStateService _matchTankState;
+    private readonly MatchLoopService _matchLoops;
 
     public GameHub(
         ILogger<GameHub> logger,
@@ -28,9 +29,10 @@ public class GameHub : Hub<IGameClient>
         MatchSettlementService settlement,
         ReconnectGraceService reconnectGrace,
         IHubContext<GameHub, IGameClient> hubContext,
-        MatchTankStateService matchTankState)
-        => (_logger, _rooms, _deathWall, _championships, _seatTransfers, _settlement, _reconnectGrace, _hubContext, _matchTankState) =
-            (logger, rooms, deathWall, championships, seatTransfers, settlement, reconnectGrace, hubContext, matchTankState);
+        MatchTankStateService matchTankState,
+        MatchLoopService matchLoops)
+        => (_logger, _rooms, _deathWall, _championships, _seatTransfers, _settlement, _reconnectGrace, _hubContext, _matchTankState, _matchLoops) =
+            (logger, rooms, deathWall, championships, seatTransfers, settlement, reconnectGrace, hubContext, matchTankState, matchLoops);
 
     public override async Task OnConnectedAsync()
     {
@@ -239,7 +241,8 @@ public class GameHub : Hub<IGameClient>
         }
 
         _rooms.TrackRoomCreation(roomId);
-        _deathWall.EnsureStarted(roomId);
+        if (!_matchLoops.Enabled)
+            _deathWall.EnsureStarted(roomId);
 
         await _championships.PersistAsync(championship);
 
@@ -306,6 +309,7 @@ public class GameHub : Hub<IGameClient>
             DeathWallStep = _deathWall.GetStep(roomId),
             Lobby = _rooms.GetLobby(roomId),
             MatchState = matchState,
+            OnlineMatch = _matchLoops.Join(roomId, color),
             MatchEnded = matchEnded,
             DestroyedBlockTiles = _rooms.GetDestroyedBlockTiles(roomId),
             DestroyedBarrelIndices = _rooms.GetDestroyedBarrelIndices(roomId),
@@ -324,6 +328,10 @@ public class GameHub : Hub<IGameClient>
             if (championship.Status == ChampionshipStatus.Pending)
             {
                 await _championships.TryRemoveParticipantAsync(championship.Id, player.Color);
+            }
+            else if (_matchLoops.Enabled)
+            {
+                _matchLoops.Leave(roomId, player.Color);
             }
             else if (championship.Status == ChampionshipStatus.InProgress)
             {
@@ -429,6 +437,8 @@ public class GameHub : Hub<IGameClient>
         {
             await _championships.TryRemoveParticipantAsync(championship.Id, color);
         }
+        if (color is not null)
+            _matchLoops.Leave(roomId, color);
 
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, roomId);
 
@@ -642,6 +652,8 @@ public class GameHub : Hub<IGameClient>
         {
             if (_settlement.HasPending(championship.Id))
                 throw new HubException($"Match for championship {championship.Id} is still settling");
+            if (_matchLoops.IsRunning(roomId))
+                throw new HubException("A match is already running in this room");
 
             if (!_championships.TryStartNextMatch(championship.Id, out match) || match is null)
                 throw new HubException($"Could not start next match for championship {championship.Id}");
@@ -663,7 +675,15 @@ public class GameHub : Hub<IGameClient>
         _matchTankState.StartMatch(roomId, match);
         _rooms.ResetMatchWorldState(roomId);
 
-        _deathWall.Restart(roomId);
+        if (_matchLoops.Enabled)
+            _matchLoops.Start(
+                roomId,
+                championship,
+                match,
+                barrels,
+                players.Where(p => p.IsConnected).Select(p => p.Color));
+        else
+            _deathWall.Restart(roomId);
 
         await Clients.Group(roomId).MatchStarted(new MatchStartedDto
         {
@@ -677,6 +697,20 @@ public class GameHub : Hub<IGameClient>
             RandomBarrelPositions = barrels,
             TankScore = tankScore
         });
+    }
+
+    /// <summary>The caller's page shows the match. It starts when every page does.</summary>
+    public void PlayerLoaded(string roomId, Guid matchId)
+    {
+        if (_rooms.GetSeatColor(roomId, Context.ConnectionId) is string color)
+            _matchLoops.MarkLoaded(roomId, matchId, color);
+    }
+
+    /// <summary>Keys of the caller's own tank, one entry per tick, oldest first.</summary>
+    public void SendInputs(string roomId, TankInputDto[] inputs)
+    {
+        if (_rooms.GetSeatColor(roomId, Context.ConnectionId) is string color)
+            _matchLoops.AddInputs(roomId, color, inputs);
     }
 
     public async Task MatchEnd(MatchEndRequest request)

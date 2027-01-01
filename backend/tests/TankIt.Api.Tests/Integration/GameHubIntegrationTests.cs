@@ -12,6 +12,7 @@ using TankIt.Api.Hubs;
 using TankIt.Api.Hubs.Dtos;
 using Microsoft.IdentityModel.Tokens;
 using TankIt.Api.Services;
+using TankIt.Api.Simulation;
 using TankIt.Api.Tests.Fakes;
 
 namespace TankIt.Api.Tests.Integration;
@@ -118,6 +119,55 @@ public sealed class GameHubIntegrationTests
         Assert.Equal((int)ReconnectGraceService.GracePeriod.TotalSeconds, disconnected.GracePeriodSeconds);
     }
 
+    [Fact]
+    public async Task ServerMatch_PlaysTheInputsAndSendsSnapshots()
+    {
+        await using var host = await TestHubHost.StartAsync(serverMatches: true);
+        await using var blue = host.CreateConnection();
+        await using var red = host.CreateConnection();
+        var room = Guid.NewGuid().ToString("N");
+        var started = NewSignal<MatchStartedDto>(blue, "MatchStarted");
+        var firstSnapshot = NewSignal<MatchSnapshotDto>(red, "MatchSnapshot");
+        var shot = new TaskCompletionSource<MatchSnapshotDto>(TaskCreationOptions.RunContinuationsAsynchronously);
+        red.On<MatchSnapshotDto>("MatchSnapshot", snapshot =>
+        {
+            if (snapshot.Events.Any(e => e is BulletFired))
+                shot.TrySetResult(snapshot);
+        });
+        await blue.StartAsync();
+        await red.StartAsync();
+        var joined = await blue.InvokeAsync<RoomJoinedDto>("JoinRoom", room, "blue", "single");
+        Assert.Null(joined.OnlineMatch);
+        await red.InvokeAsync<RoomJoinedDto>("JoinRoom", room, "red", "single");
+        await blue.InvokeAsync("SetReady", room, true);
+        await red.InvokeAsync("SetReady", room, true);
+        await blue.InvokeAsync("StartMatch", room, joined.ChampionshipId!.Value.ToString());
+        var matchId = (await started.Task.WaitAsync(TimeSpan.FromSeconds(5))).MatchId;
+
+        await blue.InvokeAsync("PlayerLoaded", room, matchId);
+        Assert.False(firstSnapshot.Task.IsCompleted);
+        await red.InvokeAsync("PlayerLoaded", room, matchId);
+        var first = await firstSnapshot.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await blue.InvokeAsync("SendInputs", room, new[]
+        {
+            new TankInputDto { Seq = 1, Drive = 1 },
+            new TankInputDto { Seq = 2, Drive = 1, Fire = true },
+        });
+
+        var snapshot = await shot.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(matchId, snapshot.MatchId);
+        Assert.Equal("blue", Assert.Single(snapshot.Bullets).Color);
+        var (before, after) = (
+            first.Tanks.Single(t => t.Color == "blue"),
+            snapshot.Tanks.Single(t => t.Color == "blue"));
+        Assert.Equal((2, 4), (after.LastInput, after.Ammo));
+        Assert.NotEqual((before.X, before.Y), (after.X, after.Y));
+
+        // A page that comes back gets the match as it is now.
+        var rejoined = await blue.InvokeAsync<RoomJoinedDto>("JoinRoom", room, "blue", "single");
+        Assert.True(rejoined.OnlineMatch!.Snapshot.Tick >= snapshot.Tick);
+    }
+
     private static TaskCompletionSource<T> NewSignal<T>(HubConnection connection, string name)
     {
         var signal = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -132,7 +182,7 @@ public sealed class GameHubIntegrationTests
 
         private TestHubHost(WebApplication application) => _application = application;
 
-        public static async Task<TestHubHost> StartAsync()
+        public static async Task<TestHubHost> StartAsync(bool serverMatches = false)
         {
             var builder = WebApplication.CreateBuilder();
             builder.WebHost.UseTestServer();
@@ -161,6 +211,8 @@ public sealed class GameHubIntegrationTests
             builder.Services.AddSingleton(new MatchSettlementOptions());
             builder.Services.AddSingleton<MatchSettlementService>();
             builder.Services.AddSingleton<ReconnectGraceService>();
+            builder.Services.AddSingleton(new MatchLoopOptions { Enabled = serverMatches });
+            builder.Services.AddSingleton<MatchLoopService>();
 
             var application = builder.Build();
             application.UseAuthentication();

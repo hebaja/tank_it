@@ -60,11 +60,32 @@ backend/
         │                        the game's own `tanks_map.json`, embedded at build time
         ├── Simulation/          the match rules for online play: movement, shots, oil and
         │                        death wall at 60 ticks per second, with no network code
-        │                        (not connected to `GameHub` yet)
+        ├── Services/MatchLoopService.cs  plays those matches in real time, one loop per
+        │                        room (off by default, see "Matches played by the server")
         ├── Controllers/         REST endpoints (Auth, Health, Championship; more as
         │                        features land)
         └── Dockerfile
 ```
+
+## Matches played by the server
+
+Today the players' browsers move the tanks and report the hits. The replacement is ready on the
+server but the game does not use it yet, so it is off by default. To turn it on, set
+`ServerMatches:Enabled` (environment variable `ServerMatches__Enabled=true`). Online matches in the
+current game do not work with it on.
+
+1. `StartMatch` creates the match and waits for `PlayerLoaded(roomId, matchId)` from every connected
+   player, for 10 seconds at most.
+2. Each page calls `SendInputs(roomId, inputs)` with the keys held during each of its ticks (60 per
+   second). The server plays one input per tick. A tank with no input waiting stands still.
+3. The server sends `MatchSnapshot` 30 times per second: tanks, bullets, death wall step, and the
+   events since the previous one (shots, hits, broken blocks and barrels, deaths). Each tank carries
+   the `seq` of its last input played.
+4. A page that joins or reconnects gets the match as it is in `RoomJoinedDto.OnlineMatch`.
+5. `MatchEnded` brings the result, with the same scoring and tie rules as before.
+
+With 20 rooms of 4 players (80 WebSocket connections), the server used about 60 to 70% of one
+desktop CPU core.
 
 ## Real-time contract (GameHub)
 
