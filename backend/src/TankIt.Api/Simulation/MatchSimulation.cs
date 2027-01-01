@@ -9,7 +9,6 @@ namespace TankIt.Api.Simulation;
 /// </summary>
 public sealed class MatchSimulation
 {
-    private readonly ArenaMap _arena;
     private readonly bool[,] _blocks;
     private readonly List<SimTank> _tanks;
     private readonly List<SimBarrel> _barrels;
@@ -25,7 +24,7 @@ public sealed class MatchSimulation
         IEnumerable<string> colors,
         IEnumerable<(int X, int Y)> barrelTiles)
     {
-        _arena = arena;
+        Arena = arena;
         _tanks = [.. colors.Select(color =>
         {
             var spawn = arena.Spawns[color];
@@ -43,6 +42,9 @@ public sealed class MatchSimulation
                 _blocks[x, y] = arena.IsBlock(x, y);
     }
 
+    /// <summary>The map as the match started.</summary>
+    public ArenaMap Arena { get; }
+
     public int Tick { get; private set; }
 
     /// <summary>-1 until the death wall gives its first warning.</summary>
@@ -57,9 +59,9 @@ public sealed class MatchSimulation
 
     /// <summary>Tiles of the map whose block is gone.</summary>
     public IEnumerable<(int X, int Y)> DestroyedBlocks =>
-        from x in Enumerable.Range(0, _arena.Width)
-        from y in Enumerable.Range(0, _arena.Height)
-        where _arena.IsBlock(x, y) && !_blocks[x, y]
+        from x in Enumerable.Range(0, Arena.Width)
+        from y in Enumerable.Range(0, Arena.Height)
+        where Arena.IsBlock(x, y) && !_blocks[x, y]
         select (x, y);
 
     /// <summary>True when the death wall has taken the tile.</summary>
@@ -117,7 +119,7 @@ public sealed class MatchSimulation
 
     private void Fire(SimTank tank)
     {
-        if (tank.ReloadTicksLeft > 0)
+        if (!tank.CanFire)
         {
             _events.Add(new FireFailed(tank.Color));
             return;
@@ -260,8 +262,8 @@ public sealed class MatchSimulation
         WallStep++;
         _events.Add(new WallAdvanced(WallStep));
 
-        for (var y = 0; y < _arena.Height; y++)
-            for (var x = 0; x < _arena.Width; x++)
+        for (var y = 0; y < Arena.Height; y++)
+            for (var x = 0; x < Arena.Width; x++)
                 if (HasDeathWall(x, y))
                     _blocks[x, y] = false;
 
@@ -270,17 +272,17 @@ public sealed class MatchSimulation
                 Kill(tank, wallRing: WallStep - 1);
     }
 
-    private double ArenaWidth => _arena.Width * _arena.TileSize;
-    private double ArenaHeight => _arena.Height * _arena.TileSize;
+    private double ArenaWidth => Arena.Width * Arena.TileSize;
+    private double ArenaHeight => Arena.Height * Arena.TileSize;
 
-    private bool IsSolid(int x, int y) => _blocks[x, y] || _arena.IsHardBlock(x, y) || HasDeathWall(x, y);
+    private bool IsSolid(int x, int y) => _blocks[x, y] || Arena.IsHardBlock(x, y) || HasDeathWall(x, y);
 
     /// <summary>Distance in tiles to the nearest edge of the arena.</summary>
     private int Ring(int x, int y) =>
-        Math.Min(Math.Min(x, y), Math.Min(_arena.Width - 1 - x, _arena.Height - 1 - y));
+        Math.Min(Math.Min(x, y), Math.Min(Arena.Width - 1 - x, Arena.Height - 1 - y));
 
     private Box TileBox(int x, int y) =>
-        new((x + 0.5) * _arena.TileSize, (y + 0.5) * _arena.TileSize, _arena.TileSize, _arena.TileSize);
+        new((x + 0.5) * Arena.TileSize, (y + 0.5) * Arena.TileSize, Arena.TileSize, Arena.TileSize);
 
     /// <summary>Tiles a box inside the arena overlaps, row by row.</summary>
     private IEnumerable<(int X, int Y)> TilesUnder(Box box)
@@ -293,8 +295,8 @@ public sealed class MatchSimulation
     }
 
     private (int First, int Last) TileRange(double from, double to) => (
-        (int)((from + Box.Tolerance) / _arena.TileSize),
-        (int)((to - Box.Tolerance) / _arena.TileSize));
+        (int)((from + Box.Tolerance) / Arena.TileSize),
+        (int)((to - Box.Tolerance) / Arena.TileSize));
 
     private static (double X, double Y) GunDirection(double angle)
     {

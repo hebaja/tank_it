@@ -1,5 +1,6 @@
 using TankIt.Api.Hubs.Dtos;
 using TankIt.Api.Simulation;
+using TankIt.Api.Simulation.Ai;
 
 namespace TankIt.Api.Services;
 
@@ -22,6 +23,7 @@ public sealed class LiveMatch
     private readonly Lock _gate = new();
     private readonly MatchSimulation _simulation;
     private readonly Dictionary<string, InputQueue> _inputs;
+    private readonly Dictionary<string, AiController> _bots;
     private readonly HashSet<string> _present;
     private readonly HashSet<string> _loading;
     private readonly TaskCompletionSource _loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -29,7 +31,7 @@ public sealed class LiveMatch
 
     /// <param name="matchId">Id of the match in the database.</param>
     /// <param name="simulation">The match, not started yet.</param>
-    /// <param name="players">Colors of the tanks driven by people.</param>
+    /// <param name="players">Colors of the tanks driven by people. Bots drive the others.</param>
     /// <param name="present">Those of them that are connected now.</param>
     public LiveMatch(
         Guid matchId,
@@ -40,6 +42,10 @@ public sealed class LiveMatch
         MatchId = matchId;
         _simulation = simulation;
         _inputs = players.ToDictionary(color => color, _ => new InputQueue());
+        var world = new SimulationAiWorld(simulation);
+        _bots = simulation.Tanks
+            .Where(tank => !_inputs.ContainsKey(tank.Color))
+            .ToDictionary(tank => tank.Color, _ => new AiController(world, Random.Shared.NextDouble));
         _present = [.. present.Where(_inputs.ContainsKey)];
         _loading = [.. _present];
         CheckLoaded();
@@ -121,8 +127,11 @@ public sealed class LiveMatch
     {
         lock (_gate)
         {
-            _unsentEvents.AddRange(_simulation.Step(
-                _inputs.ToDictionary(tank => tank.Key, tank => tank.Value.Next())));
+            var inputs = _inputs.ToDictionary(tank => tank.Key, tank => tank.Value.Next());
+            foreach (var tank in _simulation.Tanks.Where(tank => tank.IsAlive))
+                if (_bots.TryGetValue(tank.Color, out var bot))
+                    inputs[tank.Color] = bot.Think(tank);
+            _unsentEvents.AddRange(_simulation.Step(inputs));
 
             // Never hold back a death: it may end the match, and players must
             // see it before the result.

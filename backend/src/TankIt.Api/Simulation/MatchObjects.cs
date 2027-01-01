@@ -1,3 +1,5 @@
+using TankIt.Api.Simulation.Ai;
+
 namespace TankIt.Api.Simulation;
 
 /// <summary>What a tank does during one tick.</summary>
@@ -6,7 +8,7 @@ namespace TankIt.Api.Simulation;
 /// <param name="Fire">True only on the tick the player presses the key.</param>
 public readonly record struct TankInput(int Turn, int Drive, bool Fire);
 
-public sealed class SimTank(string color, double x, double y, double angle)
+public sealed class SimTank(string color, double x, double y, double angle) : IAiBody
 {
     public string Color { get; } = color;
     public double X { get; internal set; } = x;
@@ -19,6 +21,7 @@ public sealed class SimTank(string color, double x, double y, double angle)
 
     /// <summary>Above zero while the tank cannot fire.</summary>
     public int ReloadTicksLeft { get; internal set; }
+    public bool CanFire => ReloadTicksLeft == 0;
 
     public Box Box => new(X, Y, MatchRules.TankWidth(Color), MatchRules.TankHeight);
 }

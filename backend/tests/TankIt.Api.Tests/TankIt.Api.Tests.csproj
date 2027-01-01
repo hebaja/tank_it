@@ -22,6 +22,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Decisions of the game's bot, for the C# copy to match (see AiCasesTests). -->
+    <None Include="../../../frontend/game/src/game/ai/ai-cases.json" Link="Simulation/Ai/ai-cases.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <TargetPath>ai-cases.json</TargetPath>
+    </None>
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/TankIt.Api/TankIt.Api.csproj" />
   </ItemGroup>
 

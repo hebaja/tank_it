@@ -61,6 +61,11 @@ CPU tanks follow the same hand-written rules in Local Play and in online rooms:
 `src/game/ai/AiController.ts` decides (flee, dodge, cover, attack, hunt), `NavGrid.ts`
 finds paths, and `src/game/config/ai.ts` holds the difficulty settings.
 
+The server has a C# copy of them for the matches it will play itself
+(`backend/src/TankIt.Api/Simulation/Ai/`). After changing the bot here, run `yarn test -u` to
+write `src/game/ai/ai-cases.json` again. The backend tests then fail until the C# copy has the
+same change.
+
 ## Local Play
 
 `?local=1&color=blue&mode=single` (or `mode=championship`) opens a match against three
